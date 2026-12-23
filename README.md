@@ -104,3 +104,8 @@ Start with [architecture.md](docs/architecture.md), [repository.md](docs/reposit
 [authentication.md](docs/authentication.md), [learning-and-reader.md](docs/learning-and-reader.md),
 and
 [mcf-browser-integration.md](docs/mcf-browser-integration.md).
+
+## License
+
+Theoria is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0). The bundled `mcf-npm` package in `vendor/` keeps its MIT license.
