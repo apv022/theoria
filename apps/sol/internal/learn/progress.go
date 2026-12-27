@@ -284,7 +284,7 @@ func question(key string, a *Activity, q *Question, r *Records, eval Evaluate) (
 	}
 	got := eval(q.Raw, ans.Response)
 	v.Correct, v.Earned, v.Complete = got.Correct, got.Earned, got.Complete
-	if a.Type == "practice" && q.Scored() {
+	if a.Type == "practice" && q.Objective() {
 		v.Complete = got.Correct != nil && *got.Correct
 	}
 	return v, true

@@ -118,6 +118,21 @@ func (s *Store) heads() map[string]string {
 	return out
 }
 
+// head is the checkpoint a draft id stands for now. The other side of a conflict keeps answering to its own id when the
+// newer side is gone and it has become the only one.
+func (s *Store) head(id string) string {
+	heads := s.heads()
+	if h := heads[id]; h != "" {
+		return h
+	}
+	if main, short, ok := strings.Cut(id, "~"); ok {
+		if h := heads[main]; strings.HasPrefix(h, "sha256:"+short) {
+			return h
+		}
+	}
+	return ""
+}
+
 func copyID(id, blob string) string {
 	if i := strings.IndexByte(id, '~'); i > 0 {
 		id = id[:i]
@@ -203,7 +218,7 @@ func (s *Store) draftLocked(ctx context.Context, id string) (*Draft, error) {
 	if err != nil {
 		return nil, err
 	}
-	head := s.heads()[id]
+	head := s.head(id)
 	if d != nil && (d.Dirty || head == d.Base) {
 		if missing := s.Missing(d.sums()); len(missing) == 0 {
 			return d, nil
@@ -351,7 +366,7 @@ func (s *Store) DeleteDraft(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	head := s.heads()[id]
+	head := s.head(id)
 	if d == nil && head == "" {
 		return sol.Errorf("not_found", "no such draft")
 	}

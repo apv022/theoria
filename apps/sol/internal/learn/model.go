@@ -58,14 +58,19 @@ func (q *Question) Manual() bool {
 	return q.Evaluation == "manual" || (q.Evaluation == "" && q.Type == "essay")
 }
 
-// Scored reports whether the question counts towards an automatic score.
+// Scored reports whether the question counts towards a score without a person: by its answer, or by being complete.
 func (q *Question) Scored() bool {
 	switch q.Evaluation {
-	case "manual", "ungraded", "completion":
+	case "automatic", "completion":
+		return true
+	case "manual", "ungraded":
 		return false
 	}
-	return q.Type != "essay" && q.Type != "open_response" && q.Type != "observation"
+	return q.Type != "essay" && q.Type != "open_response"
 }
+
+// Objective reports whether an answer is right or wrong.
+func (q *Question) Objective() bool { return q.Scored() && q.Evaluation != "completion" }
 
 // Submission says what an assignment accepts.
 type Submission struct {
