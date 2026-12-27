@@ -111,7 +111,11 @@ function withoutFences(
     if (fence) {
       block.push(line);
       const closing = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
-      if (closing?.[0] === fence[0] && closing.length >= fence.length) {
+      if (
+        closing &&
+        closing[0] === fence[0] &&
+        closing.length >= fence.length
+      ) {
         output.push(keep(block.join("\n")));
         fence = undefined;
       }

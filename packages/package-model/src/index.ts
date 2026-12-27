@@ -234,6 +234,17 @@ export interface LearnerProgress {
       }
     >
   >;
+  /** Assignment text that was typed but not submitted yet. Keys: "lesson:activity". */
+  readonly assignmentDrafts?: Readonly<
+    Record<
+      string,
+      {
+        readonly text?: string;
+        readonly url?: string;
+        readonly updatedAt: string;
+      }
+    >
+  >;
   /** Keys: "lesson:activity" for an assignment, "lesson:activity:question" for an answer. */
   readonly reviews?: Readonly<Record<string, LearnerReview>>;
   /** Keys: "lesson" or "lesson:activity". */
