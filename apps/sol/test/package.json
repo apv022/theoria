@@ -1,0 +1,7 @@
+{
+  "name": "theoria-sol-test",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node study.mjs && node people.mjs && node update.mjs" },
+  "dependencies": { "playwright-core": "1.61.1" }
+}

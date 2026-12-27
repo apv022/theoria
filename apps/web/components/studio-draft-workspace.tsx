@@ -56,6 +56,7 @@ import { Button, Status } from "@theoria/ui";
 import Link from "next/link";
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -63,6 +64,7 @@ import {
   type ChangeEvent,
 } from "react";
 import { useAuth } from "./auth-provider";
+import { StudioHostContext } from "./studio-host";
 import { StudioPublishingPanel } from "./studio-publishing-panel";
 import { SyncStatus } from "./sync-status";
 
@@ -1142,6 +1144,7 @@ export function StudioDraftWorkspace({
   readonly draftId: string;
 }) {
   const { identity } = useAuth();
+  const host = useContext(StudioHostContext);
   const engine = useMemo(() => new WorkerMcfEngine(), []);
   const [draft, setDraft] = useState<PackageDraft>();
   const [saveState, setSaveState] = useState<
@@ -1740,7 +1743,7 @@ export function StudioDraftWorkspace({
                 }
                 onClick={() => changeSection(section)}
               >
-                {section}
+                {host.panelNames?.[section] ?? section}
               </button>
             ))}
           </nav>
@@ -2113,6 +2116,11 @@ export function StudioDraftWorkspace({
               await store?.drafts.put(publishedDraft);
               setDraft(publishedDraft);
             }}
+          />
+        ) : draft.editor.section === "preview" && host.Preview ? (
+          <host.Preview
+            draft={draft}
+            inspect={() => execute("inspect", draft)}
           />
         ) : draft.editor.section === "preview" ? (
           <section className="studio-preview">
