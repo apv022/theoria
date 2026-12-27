@@ -223,6 +223,12 @@ func (q *Question) Usable(raw json.RawMessage) bool {
 	return true
 }
 
+// Points is what was earned out of what was possible.
+type Points struct {
+	Earned   float64 `json:"earned"`
+	Possible float64 `json:"possible"`
+}
+
 // AssessmentState is an assessment as shown: its score now, with any self-review counted in.
 type AssessmentState struct {
 	Submitted     bool    `json:"submitted"`
@@ -231,6 +237,7 @@ type AssessmentState struct {
 	Passed        *bool   `json:"passed"`
 	PendingManual bool    `json:"pendingManual"`
 	SelfReviewed  bool    `json:"selfReviewed,omitempty"`
+	Automatic     Points  `json:"automatic"`
 	Attempts      int     `json:"attempts"`
 	SubmittedAt   string  `json:"submittedAt"`
 }
@@ -377,7 +384,7 @@ func assessment(seed string, c *Course, l *Lesson, a *Activity, r *Records) (Ass
 	if !ok || a.Type != "assessment" {
 		return AssessmentState{}, false
 	}
-	v := AssessmentState{Submitted: true, Attempts: sub.Attempts, SubmittedAt: time.UnixMilli(sub.At).UTC().Format(time.RFC3339Nano)}
+	v := AssessmentState{Submitted: true, Automatic: Points{sub.Earned, sub.Possible}, Attempts: sub.Attempts, SubmittedAt: time.UnixMilli(sub.At).UTC().Format(time.RFC3339Nano)}
 	earned, possible := sub.Earned, sub.Possible
 	for _, q := range Order(seed, l, a) {
 		if !q.Manual() {

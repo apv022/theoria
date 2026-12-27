@@ -1,0 +1,1 @@
+UI kit 1.2.0, copied unchanged from github.com/apv022/ui-kit at 7ccf11b128b7e6985ec3dbf58b27e292de75d9df (MIT, see LICENSE): dist/ui.css and the modules in js/ that Theoria uses. ../../public/icons.svg is its icons/sprite.svg with a few added drawings. To update, copy the same files from a newer revision and change this line.

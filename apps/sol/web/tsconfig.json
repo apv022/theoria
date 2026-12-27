@@ -1,0 +1,9 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node", "react", "react-dom"],
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": ["src", "test", "vite.config.ts"]
+}

@@ -133,7 +133,7 @@ func (a *App) routes() {
 		return m{}, a.store.Checkpoint(context.WithoutCancel(r.Context()), r.PathValue("id"))
 	})
 	a.mux.HandleFunc("GET /x/course/{course}", a.getCourse)
-	a.mux.HandleFunc("GET /x/asset/{blob}/{path...}", a.getAsset)
+	a.mux.HandleFunc("GET /x/asset/{blob}", a.getAsset)
 	a.mux.HandleFunc("GET /x/bytes/{sum}", a.getBytes)
 	a.mux.HandleFunc("GET /x/export/{course}", a.getExport)
 	a.mux.HandleFunc("GET /x/handin/{course}/{activity}/{n}", a.getHandin)
@@ -282,7 +282,8 @@ var inline = map[string]string{".svg": "image/svg+xml", ".png": "image/png", ".j
 	".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".flac": "audio/flac", ".mp4": "video/mp4", ".webm": "video/webm", ".vtt": "text/vtt; charset=utf-8", ".pdf": "application/pdf"}
 
 func (a *App) getAsset(w http.ResponseWriter, r *http.Request) {
-	blob, name := "sha256:"+r.PathValue("blob"), r.PathValue("path")
+	// The path is a parameter: Sol passes no address with a # or % in its path on to a paired phone.
+	blob, name := "sha256:"+r.PathValue("blob"), r.URL.Query().Get("p")
 	if !a.store.Has(blob) {
 		answer(w, nil, store.ErrNotFound)
 		return
@@ -541,10 +542,23 @@ func (a *App) progress(ctx context.Context, key string) (m, error) {
 		}
 		handins[k] = m{"text": h.Text, "url": h.URL, "files": files, "submittedAt": iso(h.At)}
 	}
-	marks, notes := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	marks, notes, reviews := map[string]m{}, map[string]json.RawMessage{}, map[string]m{}
+	for k, r := range v.records.Reviews {
+		row := m{"note": r.Note, "updatedAt": iso(r.At)}
+		if r.Levels != nil {
+			row["levels"] = r.Levels
+		}
+		if r.Points != nil {
+			row["points"] = *r.Points
+		}
+		reviews[k] = row
+	}
 	for k, raw := range v.vals {
 		if id, ok := strings.CutPrefix(k, store.KeyBookmark); ok {
-			marks[id] = raw
+			var b store.Bookmark
+			if json.Unmarshal(raw, &b) == nil {
+				marks[id] = m{"createdAt": iso(b.At), "label": b.Label}
+			}
 		} else if id, ok := strings.CutPrefix(k, store.KeyNote); ok {
 			notes[id] = raw
 		}
@@ -554,7 +568,7 @@ func (a *App) progress(ctx context.Context, key string) (m, error) {
 		"questions": questions, "activities": v.state.Activities, "assessments": v.state.Assessments, "lessons": v.state.Lessons,
 		"viewedActivities": v.records.Viewed, "questionOrders": m{}, "matchingOrders": m{}, "orderingOrders": m{}, "manualCompletions": v.records.Done,
 		"assignmentSubmissions": handins, "startedAt": iso(first), "lastOpenedAt": iso(last), "updatedAt": iso(last),
-		"blob": v.hash, "reviews": v.records.Reviews, "bookmarks": marks, "notes": notes, "percent": v.state.Percent()}
+		"blob": v.hash, "reviews": reviews, "bookmarks": marks, "notes": notes, "percent": v.state.Percent()}
 	if at.Lesson != "" {
 		out["currentLessonId"], out["currentActivityId"] = at.Lesson, at.Activity
 	}

@@ -517,7 +517,7 @@ func TestThePage(t *testing.T) {
 		t.Errorf("again: %d", w.Code)
 	}
 	blob := strings.TrimPrefix(p.app.store.Library()[0].Blob, "sha256:")
-	svg := "/x/asset/" + blob + "/assets/format-diagram.svg"
+	svg := "/x/asset/" + blob + "?p=assets/format-diagram.svg"
 	if w = p.web("GET", svg, nil, "Sec-Fetch-Dest", "image"); w.Code != 200 || w.Header().Get("Content-Type") != "image/svg+xml" || w.Header().Get("Content-Disposition") != "" {
 		t.Errorf("an image: %d %v", w.Code, w.Header())
 	}
@@ -526,10 +526,10 @@ func TestThePage(t *testing.T) {
 			t.Errorf("as %s: %v", x, w.Header())
 		}
 	}
-	if w = p.web("GET", "/x/asset/"+blob+"/manifest.yaml", nil); w.Header().Get("Content-Type") != "application/octet-stream" {
+	if w = p.web("GET", "/x/asset/"+blob+"?p=manifest.yaml", nil); w.Header().Get("Content-Type") != "application/octet-stream" {
 		t.Errorf("source as %v", w.Header())
 	}
-	if w = p.web("GET", "/x/asset/"+strings.Repeat("a", 64)+"/x.svg", nil); w.Code != 404 {
+	if w = p.web("GET", "/x/asset/"+strings.Repeat("a", 64)+"?p=x.svg", nil); w.Code != 404 {
 		t.Errorf("a blob that isn't a course: %d", w.Code)
 	}
 }
