@@ -173,12 +173,33 @@ export interface LearnerQuestionState {
 
 export interface LearnerAssessmentState {
   readonly submitted: boolean;
+  /** 0 when `possible` is 0: such an assessment has no score. Use `assessmentScore`. */
   readonly score: number;
   readonly possible: number;
   readonly passed: boolean | null;
   readonly pendingManual: boolean;
+  /** The score counts the learner's own review of answers a person has to judge. */
+  readonly selfReviewed?: boolean;
+  /** What was scored automatically, kept so that a changed review can be counted again. */
+  readonly automatic?: { readonly earned: number; readonly possible: number };
   readonly attempts: number;
   readonly submittedAt: string;
+}
+
+/** The learner's own judgement of a written answer or an assignment. Never a teacher's grade. */
+export interface LearnerReview {
+  /** Rubric criterion id to the level id that fits. */
+  readonly levels?: Readonly<Record<string, string>>;
+  /** For an answer without a rubric. */
+  readonly points?: number;
+  readonly note?: string;
+  readonly updatedAt: string;
+}
+
+export interface LearnerBookmark {
+  readonly createdAt: string;
+  /** Set when the learner took the bookmark back, so that another device doesn't bring it back. */
+  readonly removedAt?: string;
 }
 
 export interface LearnerProgress {
@@ -213,6 +234,10 @@ export interface LearnerProgress {
       }
     >
   >;
+  /** Keys: "lesson:activity" for an assignment, "lesson:activity:question" for an answer. */
+  readonly reviews?: Readonly<Record<string, LearnerReview>>;
+  /** Keys: "lesson" or "lesson:activity". */
+  readonly bookmarks?: Readonly<Record<string, LearnerBookmark>>;
   readonly completedAt?: string;
   readonly startedAt: string;
   readonly lastOpenedAt: string;

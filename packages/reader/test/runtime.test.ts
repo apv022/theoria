@@ -202,7 +202,12 @@ test("resumes responses and attempts without treating failed assessments as comp
               : "two words";
     state = recordResponse(state, "lesson", activity, item, response);
   }
-  const submitted = submitAssessment(state, "lesson", activity);
+  const submitted = submitAssessment(
+    state,
+    course,
+    course.chapters[0]!.lessons[0]!,
+    activity,
+  );
   assert.equal(submitted.outcome.status, "submitted");
   if (submitted.outcome.status === "submitted") {
     assert.notEqual(submitted.outcome.assessment.passed, true);
