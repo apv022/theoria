@@ -52,6 +52,7 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -67,6 +68,11 @@ import { downloadLearnerBackup } from "../lib/learner-backup";
 import { createSaver } from "../lib/saver";
 import { BookmarkButton, BookmarkList, CourseSearch } from "./course-tools";
 import { LessonLinkContext, RichContent } from "./rich-content";
+import {
+  ReaderHostContext,
+  type HandedInFile,
+  type ReaderHost,
+} from "./reader-host";
 import { SyncStatus } from "./sync-status";
 
 const store =
@@ -892,16 +898,36 @@ function AssignmentView({
       : existing;
   const text = latest?.text ?? "";
   const url = latest?.url ?? "";
-  const [files, setFiles] = useState<
-    readonly {
-      readonly name: string;
-      readonly size: number;
-      readonly type: string;
-    }[]
-  >(existing?.files ?? []);
+  const host = useContext(ReaderHostContext);
+  const [chosen, setFiles] = useState<readonly HandedInFile[]>();
+  const files = chosen ?? existing?.files ?? [];
+  const [keeping, setKeeping] = useState(false);
   const [message, setMessage] = useState<string>();
   if (!activity.submission) return null;
   const { submission } = activity;
+  const choose = (list: readonly File[]) => {
+    setMessage(undefined);
+    if (!host.keepFile) {
+      setFiles(
+        list.map(({ name, size, type }) => ({
+          name,
+          size,
+          type,
+        })),
+      );
+      return;
+    }
+    setKeeping(true);
+    Promise.all(list.map(host.keepFile))
+      .then(setFiles, (reason: unknown) =>
+        setMessage(
+          reason instanceof Error
+            ? reason.message
+            : "The files could not be stored.",
+        ),
+      )
+      .finally(() => setKeeping(false));
+  };
   const write = (patch: { text?: string; url?: string }) => {
     setMessage(undefined);
     onProgress(
@@ -956,28 +982,35 @@ function AssignmentView({
       {submission.modes.includes("file") ? (
         <>
           <label>
-            Local file metadata
+            {host.keepFile ? "Files" : "Local file metadata"}
             <input
               type="file"
               multiple={submission.maximum_files !== 1}
               accept={submission.accepted_media_types?.join(",")}
-              onChange={(event) =>
-                setFiles(
-                  [...(event.target.files ?? [])].map((file) => ({
-                    name: file.name,
-                    size: file.size,
-                    type: file.type,
-                  })),
-                )
-              }
+              onChange={(event) => choose([...(event.target.files ?? [])])}
             />
           </label>
           {files.length ? (
-            <p>Files: {files.map((file) => file.name).join(", ")}</p>
+            <p>
+              Files:{" "}
+              {files.map((file, index) => (
+                <span key={`${index} ${file.name}`}>
+                  {index ? ", " : ""}
+                  {host.fileHref && !chosen ? (
+                    <a href={host.fileHref(key, index)} download={file.name}>
+                      {file.name}
+                    </a>
+                  ) : (
+                    file.name
+                  )}
+                </span>
+              ))}
+            </p>
           ) : null}
         </>
       ) : null}
       <Button
+        disabled={keeping}
         onClick={() => {
           const result = submitAssignment(progress, lessonId, activity, {
             text,
@@ -985,6 +1018,7 @@ function AssignmentView({
             files,
           });
           onProgress(result.state);
+          if (result.complete) setFiles(undefined);
           setMessage(result.message);
         }}
       >
@@ -997,9 +1031,9 @@ function AssignmentView({
             : "")}
       </p>
       <p>
-        What you type is kept on this device. File names and metadata are saved;
-        file contents are not uploaded. Instructor delivery requires a future
-        host platform.
+        {host.keepFile
+          ? "What you hand in stays in your own library. Nobody else gets it."
+          : "What you type is kept on this device. File names and metadata are saved; file contents are not uploaded. Instructor delivery requires a future host platform."}
       </p>
     </section>
   );
@@ -1346,7 +1380,7 @@ function useStudyMode(): readonly [boolean, (on: boolean) => void] {
   return [study, change];
 }
 
-function ReaderCoursePresentation({
+export function ReaderCoursePresentation({
   course,
   progress,
   resolveAsset,
@@ -1363,6 +1397,11 @@ function ReaderCoursePresentation({
   readonly onProgress: (next: LearnerProgress) => void;
   readonly onLessonChange: (lessonId: string) => void;
 }) {
+  const host = useContext(ReaderHostContext);
+  const exit: NonNullable<ReaderHost["exit"]> = host.exit ?? {
+    href: "/library",
+    label: "Exit reader",
+  };
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [study, setStudy] = useStudyMode();
   const root = useRef<HTMLDivElement>(null);
@@ -1523,8 +1562,12 @@ function ReaderCoursePresentation({
                     category="progress"
                     stableId={progress.packageId}
                   />
-                  <Link className="reader-exit-link" href="/library">
-                    Exit reader
+                  <Link
+                    className="reader-exit-link"
+                    href={exit.href}
+                    aria-label={exit.name}
+                  >
+                    {exit.label}
                   </Link>
                 </>
               ) : null}
@@ -1577,6 +1620,7 @@ function ReaderCoursePresentation({
               >
                 {study ? "Leave study mode" : "Study mode"}
               </button>
+              {host.tools}
             </div>
             <h1 ref={heading} tabIndex={-1}>
               {current.title}
@@ -1597,6 +1641,7 @@ function ReaderCoursePresentation({
               onProgress={onProgress}
             />
           ))}
+          {host.afterLesson?.(current)}
           <nav className="reader-lesson-nav" aria-label="Lesson navigation">
             {lessons[index - 1] ? (
               lessonAction(lessons[index - 1]!, "previous")
@@ -1606,7 +1651,7 @@ function ReaderCoursePresentation({
             {lessons[index + 1] ? (
               lessonAction(lessons[index + 1]!, "next")
             ) : mode === "reader" ? (
-              <Link className="button" href="/library">
+              <Link className="button" href={exit.href}>
                 Return to library
               </Link>
             ) : (
