@@ -163,17 +163,23 @@ type Chapter struct {
 
 // Rubric is how a person judges an answer.
 type Rubric struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Criteria []struct {
-		ID          string `json:"id"`
-		Description string `json:"description"`
-		Levels      []struct {
-			ID          string  `json:"id"`
-			Description string  `json:"description"`
-			Points      float64 `json:"points"`
-		} `json:"levels"`
-	} `json:"criteria"`
+	ID       string      `json:"id"`
+	Title    string      `json:"title,omitempty"`
+	Criteria []Criterion `json:"criteria"`
+}
+
+// Criterion is one thing a rubric looks at.
+type Criterion struct {
+	ID          string  `json:"id"`
+	Description string  `json:"description"`
+	Levels      []Level `json:"levels"`
+}
+
+// Level is one step of a criterion.
+type Level struct {
+	ID          string  `json:"id"`
+	Description string  `json:"description"`
+	Points      float64 `json:"points"`
 }
 
 // Course is a package a learner can open: a course, a module or a single lesson, always with chapters.

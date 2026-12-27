@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -17,7 +18,7 @@ import (
 func (a *App) draftRows() []m {
 	out := []m{}
 	for _, d := range a.store.Drafts() {
-		out = append(out, m{"id": d.ID, "title": d.Title, "kind": d.Kind, "valid": cmpOr(d.Valid, "unchecked"), "updated": d.Updated, "updated_at": date(d.Updated), "copy": d.Copy, "path": "/studio/" + d.ID})
+		out = append(out, m{"id": d.ID, "title": d.Title, "kind": d.Kind, "valid": cmp.Or(d.Valid, "unchecked"), "updated": d.Updated, "updated_at": date(d.Updated), "copy": d.Copy, "path": "/studio/" + d.ID})
 	}
 	return out
 }
@@ -61,7 +62,7 @@ func fileName(title string) string {
 			sb.WriteByte('-')
 		}
 	}
-	return cmpOr(strings.Trim(sb.String(), "-"), "course") + ".mcf.zip"
+	return cmp.Or(strings.Trim(sb.String(), "-"), "course") + ".mcf.zip"
 }
 
 func isText(p string) bool {
@@ -124,7 +125,7 @@ func (a *App) actDraftCreate(ctx context.Context, x args, dry bool) (any, error)
 		if err != nil {
 			return nil, err
 		}
-		name = cmpOr(c.File, fileName(c.Title))
+		name = cmp.Or(c.File, fileName(c.Title))
 		b, err = a.store.ReadBlob(ctx, c.Blob, "", pack.MaxArchive)
 		if err != nil {
 			return nil, err
@@ -133,21 +134,28 @@ func (a *App) actDraftCreate(ctx context.Context, x args, dry bool) (any, error)
 		if b, name, err = readPackage(x.Path); err != nil {
 			return nil, err
 		}
+	case x.File != "": // sent by the page
+		if b, err = a.store.Kept(x.File); err != nil {
+			return nil, err
+		}
+		name = cmp.Or(x.Name, "course.mcf.zip")
 	}
-	d := store.Draft{ID: "d" + store.Sum([]byte(a.store.Now().String() + x.Title + name))[:15], Title: strings.TrimSpace(x.Title), Kind: cmpOr(x.Kind, "course")}
+	d := store.Draft{ID: "d" + store.Sum([]byte(a.store.Now().String() + x.Title + name))[:15], Title: strings.TrimSpace(x.Title), Kind: cmp.Or(x.Kind, "course")}
 	var files []pack.File
 	if b != nil {
 		p, err := pack.Open(ctx, b, name)
 		if err != nil {
 			return nil, err
 		}
-		if !p.Valid {
-			return nil, sol.Errorf("bad_request", "this is not a valid course: "+p.Summary())
-		}
+		// One with mistakes in it opens too: the studio is where they get fixed.
 		if files, err = pack.Unzip(b); err != nil {
-			return nil, err
+			return nil, sol.Errorf("bad_request", "this file can't be opened: "+err.Error())
 		}
-		d.Kind, d.Title, d.Valid = p.Meta.Kind, cmpOr(d.Title, p.Meta.Title), "valid"
+		d.Kind, d.Valid = cmp.Or(p.Meta.Kind, d.Kind), "valid"
+		d.Title = cmp.Or(d.Title, p.Meta.Title, strings.TrimSuffix(strings.TrimSuffix(name, ".zip"), ".mcf"))
+		if !p.Valid {
+			d.Valid = "invalid"
+		}
 	} else {
 		if d.Title == "" {
 			return nil, sol.Errorf("bad_request", "give the draft a title, or a course or path to start from")
@@ -195,7 +203,7 @@ func (a *App) actDraftShow(ctx context.Context, x args, _ bool) (any, error) {
 	for _, f := range d.Files {
 		files = append(files, m{"path": f.Path, "size": f.Size})
 	}
-	return m{"draft": d.ID, "title": d.Title, "kind": d.Kind, "valid": cmpOr(d.Valid, "unchecked"), "files": files}, nil
+	return m{"draft": d.ID, "title": d.Title, "kind": d.Kind, "valid": cmp.Or(d.Valid, "unchecked"), "files": files}, nil
 }
 
 func (a *App) actDraftWrite(ctx context.Context, x args, dry bool) (any, error) {
@@ -305,7 +313,7 @@ func (a *App) actDraftInstall(ctx context.Context, x args, dry bool) (any, error
 	if err != nil {
 		return nil, err
 	}
-	out, err := a.install(ctx, b, fileName(d.Title), "studio", "", true, false, dry)
+	out, err := a.install(ctx, b, fileName(d.Title), "studio", "", !x.Copy, x.Copy, dry)
 	if err != nil || dry {
 		return out, err
 	}

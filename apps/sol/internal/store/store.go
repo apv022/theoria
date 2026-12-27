@@ -48,7 +48,7 @@ var ErrNotFound = sol.Errorf("not_found", "not in your library")
 // Change tells a listener what moved. Course is the course key, or "" when it isn't about one course.
 type Change struct {
 	Kind   string `json:"kind"` // library, learning, drafts, shares, people
-	Course string `json:"course,omitempty"`
+	Course string `json:"course,omitempty"` // or the draft
 	// Remote is set when another device or person did it.
 	Remote bool `json:"remote,omitempty"`
 }
@@ -260,7 +260,7 @@ func (s *Store) take(e sol.Entry) {
 			ch = Change{Kind: "learning", Course: b.Key}
 		case name == feedDrafts:
 			bad = !s.takeDraft(b, st)
-			ch.Kind = "drafts"
+			ch = Change{Kind: "drafts", Course: b.Key}
 		case strings.HasPrefix(name, feedShared):
 			bad = !s.takeOffer(s.offers, name[len(feedShared):], b, st)
 			ch.Kind = "shares"

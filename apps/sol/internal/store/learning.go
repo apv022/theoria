@@ -20,6 +20,7 @@ const (
 	KeyAnswer     = "q/" // learn.Answer
 	KeyAssessment = "s/" // learn.Assessment
 	KeyHandin     = "f/" // learn.Handin
+	KeyDraft      = "d/" // Written
 	KeyDone       = "m/" // true
 	KeyViewed     = "v/" // true
 	KeyReview     = "r/" // learn.Review
@@ -42,6 +43,13 @@ type Info struct {
 type Place struct {
 	Lesson   string `json:"l"`
 	Activity string `json:"a,omitempty"`
+}
+
+// Written is what was typed for an assignment and not handed in yet.
+type Written struct {
+	Text string `json:"text,omitempty"`
+	URL  string `json:"url,omitempty"`
+	At   int64  `json:"at"`
 }
 
 // Bookmark marks a lesson or an activity.

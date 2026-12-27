@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -273,17 +274,10 @@ func (a *App) archive(ctx context.Context, x args) ([]byte, string, error) {
 			return nil, "", sol.Errorf("bad_request", "a blob looks like sha256: and 64 hex digits")
 		}
 		b, err := a.store.ReadBlob(ctx, x.Blob, "", pack.MaxArchive)
-		return b, cmpOr(x.Name, "course.mcf.zip"), err
+		return b, cmp.Or(x.Name, "course.mcf.zip"), err
 	}
 	b, err := a.store.Kept(x.File)
-	return b, cmpOr(x.Name, "course.mcf.zip"), err
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
+	return b, cmp.Or(x.Name, "course.mcf.zip"), err
 }
 
 func fullPath(p string) error {
@@ -483,14 +477,14 @@ func (a *App) install(ctx context.Context, archive []byte, name, origin, from st
 	return out, nil
 }
 
-func orNone(v string) string { return cmpOr(v, "(none)") }
+func orNone(v string) string { return cmp.Or(v, "(none)") }
 
 func (a *App) actImport(ctx context.Context, x args, dry bool) (any, error) {
 	b, name, err := a.archive(ctx, x)
 	if err != nil {
 		return nil, err
 	}
-	return a.install(ctx, b, cmpOr(x.Name, name), "import", "", x.Update, x.Copy, dry)
+	return a.install(ctx, b, cmp.Or(x.Name, name), "import", "", x.Update, x.Copy, dry)
 }
 
 func (a *App) actExport(ctx context.Context, x args, dry bool) (any, error) {
@@ -1112,54 +1106,58 @@ func (a *App) actReviews(ctx context.Context, x args, _ bool) (any, error) {
 	return out, nil
 }
 
-func (a *App) reviewTarget(ctx context.Context, x args) (*view, *learn.Lesson, *learn.Activity, string, string, float64, error) {
-	v, err := a.view(ctx, x.Course)
+// reviewed finds what a review is about: an assignment, or a question that a person judges.
+func (v *view) reviewed(lesson, activity, question string) (*learn.Lesson, string, string, float64, error) {
+	l, ac, err := v.activity(lesson, activity)
 	if err != nil {
-		return nil, nil, nil, "", "", 0, err
+		return nil, "", "", 0, err
 	}
-	l, ac, err := v.activity(x.Lesson, x.Activity)
-	if err != nil {
-		return nil, nil, nil, "", "", 0, err
-	}
-	key, rubric, points := learn.Key(l.ID, ac.ID), ac.Rubric, 0.0
-	if x.Question != "" {
-		q := ac.Question(x.Question)
-		if q == nil || !q.Manual() {
-			return nil, nil, nil, "", "", 0, sol.Errorf("bad_request", "that is not a question a person judges")
+	if question == "" {
+		if ac.Type != "assignment" {
+			return nil, "", "", 0, sol.Errorf("bad_request", "say which question")
 		}
-		key, rubric, points = learn.Key(key, q.ID), q.Rubric, q.Points
-	} else if ac.Type != "assignment" {
-		return nil, nil, nil, "", "", 0, sol.Errorf("bad_request", "say which question")
+		return l, learn.Key(l.ID, ac.ID), ac.Rubric, 0, nil
 	}
-	return v, l, ac, key, rubric, points, nil
+	q := ac.Question(question)
+	if q == nil || !q.Manual() {
+		return nil, "", "", 0, sol.Errorf("bad_request", "that is not a question a person judges")
+	}
+	return l, learn.Key(l.ID, ac.ID, q.ID), q.Rubric, q.Points, nil
+}
+
+// checkReview keeps what fits the rubric, or the points when there is none, and refuses what can't be.
+func (v *view) checkReview(l *learn.Lesson, rubric string, points float64, r learn.Review) (learn.Review, error) {
+	rb := v.course.Rubric(l, rubric)
+	if rb == nil {
+		r.Levels = nil
+		if r.Points != nil && (*r.Points < 0 || *r.Points > points) {
+			return r, sol.Errorf("bad_request", fmt.Sprintf("points go from 0 to %g", points))
+		}
+		return r, nil
+	}
+	r.Points = nil
+	for c, lv := range r.Levels {
+		if !slices.ContainsFunc(rb.Criteria, func(cr learn.Criterion) bool {
+			return cr.ID == c && slices.ContainsFunc(cr.Levels, func(y learn.Level) bool { return y.ID == lv })
+		}) {
+			return r, sol.Errorf("bad_request", "the rubric has no level “"+lv+"” for “"+c+"”")
+		}
+	}
+	return r, nil
 }
 
 func (a *App) actReview(ctx context.Context, x args, dry bool) (any, error) {
-	v, l, _, key, rubric, points, err := a.reviewTarget(ctx, x)
+	v, err := a.view(ctx, x.Course)
 	if err != nil {
 		return nil, err
 	}
-	r := learn.Review{Levels: x.Levels, Points: x.Points, Note: x.Note, At: a.store.Now().UnixMilli()}
-	if rb := v.course.Rubric(l, rubric); rb != nil {
-		r.Points = nil
-		for c, lv := range r.Levels {
-			ok := false
-			for _, cr := range rb.Criteria {
-				if cr.ID == c {
-					for _, y := range cr.Levels {
-						ok = ok || y.ID == lv
-					}
-				}
-			}
-			if !ok {
-				return nil, sol.Errorf("bad_request", "the rubric has no level “"+lv+"” for “"+c+"”")
-			}
-		}
-	} else {
-		r.Levels = nil
-		if r.Points != nil && (*r.Points < 0 || *r.Points > points) {
-			return nil, sol.Errorf("bad_request", fmt.Sprintf("points go from 0 to %g", points))
-		}
+	l, key, rubric, points, err := v.reviewed(x.Lesson, x.Activity, x.Question)
+	if err != nil {
+		return nil, err
+	}
+	r, err := v.checkReview(l, rubric, points, learn.Review{Levels: x.Levels, Points: x.Points, Note: x.Note, At: a.store.Now().UnixMilli()})
+	if err != nil {
+		return nil, err
 	}
 	got, of, done := v.course.Fraction(l, rubric, points, r)
 	out := m{"course": x.Course, "reviewed": key, "points": got, "of": of, "complete": done}
@@ -1170,7 +1168,11 @@ func (a *App) actReview(ctx context.Context, x args, dry bool) (any, error) {
 }
 
 func (a *App) actReviewClear(ctx context.Context, x args, dry bool) (any, error) {
-	_, _, _, key, _, _, err := a.reviewTarget(ctx, x)
+	v, err := a.view(ctx, x.Course)
+	if err != nil {
+		return nil, err
+	}
+	_, key, _, _, err := v.reviewed(x.Lesson, x.Activity, x.Question)
 	if err != nil {
 		return nil, err
 	}
@@ -1278,7 +1280,7 @@ func (a *App) actTake(ctx context.Context, x args, dry bool) (any, error) {
 				}
 				return nil, err
 			}
-			return a.install(ctx, b, cmpOr(o.File, "course.mcf.zip"), "share", who.ID, x.Update, x.Copy, dry)
+			return a.install(ctx, b, cmp.Or(o.File, "course.mcf.zip"), "share", who.ID, x.Update, x.Copy, dry)
 		}
 	}
 	return nil, sol.Errorf("not_found", who.DisplayName()+" doesn't share that course with you")

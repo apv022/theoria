@@ -387,7 +387,7 @@ func assessment(seed string, c *Course, l *Lesson, a *Activity, r *Records) (Ass
 	v := AssessmentState{Submitted: true, Automatic: Points{sub.Earned, sub.Possible}, Attempts: sub.Attempts, SubmittedAt: time.UnixMilli(sub.At).UTC().Format(time.RFC3339Nano)}
 	earned, possible := sub.Earned, sub.Possible
 	for _, q := range Order(seed, l, a) {
-		if !q.Manual() {
+		if !q.Manual() || q.Points == 0 { // without points it changes no score, so nothing waits for it
 			continue
 		}
 		rv, ok := r.Review(Key(key, q.ID))

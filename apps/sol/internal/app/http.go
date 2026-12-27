@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -77,7 +79,7 @@ func webType(p string) string {
 	case ".txt":
 		return "text/plain; charset=utf-8"
 	}
-	return cmpOr(mime.TypeByExtension(path.Ext(p)), "application/octet-stream")
+	return cmp.Or(mime.TypeByExtension(path.Ext(p)), "application/octet-stream")
 }
 
 func (a *App) page(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +134,7 @@ func (a *App) routes() {
 	get("POST /x/drafts/{id}/close", func(r *http.Request) (any, error) {
 		return m{}, a.store.Checkpoint(context.WithoutCancel(r.Context()), r.PathValue("id"))
 	})
+	a.mux.HandleFunc("GET /x/drafts/{id}/file", a.getDraftFile)
 	a.mux.HandleFunc("GET /x/course/{course}", a.getCourse)
 	a.mux.HandleFunc("GET /x/asset/{blob}", a.getAsset)
 	a.mux.HandleFunc("GET /x/bytes/{sum}", a.getBytes)
@@ -205,7 +208,7 @@ func (a *App) getState(r *http.Request) (any, error) {
 		if _, err := a.store.Course(k); err != nil {
 			var in store.Info
 			_ = json.Unmarshal(a.store.Values(k)[store.KeyInfo], &in)
-			orphans = append(orphans, m{"key": k, "title": cmpOr(in.Title, k)})
+			orphans = append(orphans, m{"key": k, "title": cmp.Or(in.Title, k)})
 		}
 	}
 	return m{"me": m{"name": me.Person.DisplayName(), "device": me.Device.Name}, "version": a.version, "engine": pack.Engine,
@@ -327,6 +330,27 @@ func download(w http.ResponseWriter, name, typ string) {
 	w.Header().Set("Content-Type", typ)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	w.Header().Set("Cache-Control", "no-store")
+}
+
+// getDraftFile gives a draft as one file, also when it has mistakes in it.
+func (a *App) getDraftFile(w http.ResponseWriter, r *http.Request) {
+	d, err := a.store.Draft(r.Context(), r.PathValue("id"))
+	if err != nil {
+		answer(w, nil, err)
+		return
+	}
+	files, err := a.draftFiles(d)
+	if err != nil {
+		answer(w, nil, err)
+		return
+	}
+	b, err := pack.Zip(files)
+	if err != nil {
+		answer(w, nil, err)
+		return
+	}
+	download(w, fileName(d.Title), "application/zip")
+	_, _ = w.Write(b)
 }
 
 func (a *App) getExport(w http.ResponseWriter, r *http.Request) {
@@ -460,7 +484,7 @@ func (a *App) postEngine(r *http.Request) (any, error) {
 			return nil, err
 		}
 	}
-	return m{"valid": p.Valid, "diagnostics": p.Problems, "package": json.RawMessage(cmpOr(string(p.JSON), "null")), "meta": p.Meta, "archive": sum, "size": len(b), "readable": p.Course != nil, "why": p.Why}, nil
+	return m{"valid": p.Valid, "diagnostics": p.Problems, "package": json.RawMessage(cmp.Or(string(p.JSON), "null")), "meta": p.Meta, "archive": sum, "size": len(b), "readable": p.Course != nil, "why": p.Why}, nil
 }
 
 func (a *App) putDraft(r *http.Request) (any, error) {
@@ -542,7 +566,7 @@ func (a *App) progress(ctx context.Context, key string) (m, error) {
 		}
 		handins[k] = m{"text": h.Text, "url": h.URL, "files": files, "submittedAt": iso(h.At)}
 	}
-	marks, notes, reviews := map[string]m{}, map[string]json.RawMessage{}, map[string]m{}
+	marks, notes, reviews, written := map[string]m{}, map[string]json.RawMessage{}, map[string]m{}, map[string]m{}
 	for k, r := range v.records.Reviews {
 		row := m{"note": r.Note, "updatedAt": iso(r.At)}
 		if r.Levels != nil {
@@ -561,13 +585,18 @@ func (a *App) progress(ctx context.Context, key string) (m, error) {
 			}
 		} else if id, ok := strings.CutPrefix(k, store.KeyNote); ok {
 			notes[id] = raw
+		} else if id, ok := strings.CutPrefix(k, store.KeyDraft); ok {
+			var d store.Written
+			if json.Unmarshal(raw, &d) == nil {
+				written[id] = m{"text": d.Text, "url": d.URL, "updatedAt": iso(d.At)}
+			}
 		}
 	}
 	at := v.place()
-	out := m{"schema": 1, "packageId": key, "packageVersion": cmpOr(v.Version.Version, "0.0.0"), "contentId": key, "revision": 0,
+	out := m{"schema": 1, "packageId": key, "packageVersion": cmp.Or(v.Version.Version, "0.0.0"), "contentId": key, "revision": 0,
 		"questions": questions, "activities": v.state.Activities, "assessments": v.state.Assessments, "lessons": v.state.Lessons,
 		"viewedActivities": v.records.Viewed, "questionOrders": m{}, "matchingOrders": m{}, "orderingOrders": m{}, "manualCompletions": v.records.Done,
-		"assignmentSubmissions": handins, "startedAt": iso(first), "lastOpenedAt": iso(last), "updatedAt": iso(last),
+		"assignmentSubmissions": handins, "assignmentDrafts": written, "startedAt": iso(first), "lastOpenedAt": iso(last), "updatedAt": iso(last),
 		"blob": v.hash, "reviews": reviews, "bookmarks": marks, "notes": notes, "percent": v.state.Percent()}
 	if at.Lesson != "" {
 		out["currentLessonId"], out["currentActivityId"] = at.Lesson, at.Activity
@@ -598,6 +627,9 @@ func (a *App) postLearn(r *http.Request) (any, error) {
 			return nil, err
 		}
 		set[k] = val
+		if id, ok := strings.CutPrefix(k, store.KeyHandin); ok && val != nil {
+			set[store.KeyDraft+id] = nil // it is handed in now
+		}
 	}
 	if len(set) > 1 {
 		if err := a.store.Write(ctx, key, set); err != nil {
@@ -696,5 +728,63 @@ func (v *view) accept(k string, raw json.RawMessage, now time.Time) (any, error)
 		h.At = now.UnixMilli()
 		return h, checkHandin(ac, h)
 	}
+	at := now.UnixMilli()
+	switch kind := k[:cut]; kind {
+	case store.KeyDraft:
+		if ac == nil || ac.Type != "assignment" {
+			return bad("no such assignment")
+		}
+		var d store.Written
+		if json.Unmarshal(raw, &d) != nil {
+			return bad("not text")
+		}
+		if d.Text == "" && d.URL == "" {
+			return nil, nil
+		}
+		d.At = at
+		return d, nil
+	case store.KeyBookmark:
+		if v.course.Lesson(ids[0]) == nil || len(ids) > 2 || len(ids) == 2 && ac == nil {
+			return bad("no such place")
+		}
+		if null {
+			return nil, nil
+		}
+		return store.Bookmark{At: at}, nil
+	case store.KeyNote:
+		var n store.Note
+		if null {
+			return nil, nil
+		}
+		if json.Unmarshal(raw, &n) != nil || v.course.Lesson(n.Lesson) == nil || !noteID.MatchString(ids[0]) || len(ids) != 1 {
+			return bad("not a note")
+		}
+		if n.Quote == "" && strings.TrimSpace(n.Text) == "" {
+			return bad("a note needs text or words from the lesson")
+		}
+		if n.At <= 0 || n.At > at {
+			n.At = at
+		}
+		return n, nil
+	case store.KeyReview:
+		if ac == nil || len(ids) > 3 {
+			return bad("no such work")
+		}
+		if null {
+			return nil, nil
+		}
+		l, _, rubric, points, err := v.reviewed(ids[0], ids[1], strings.Join(ids[2:], ""))
+		if err != nil {
+			return nil, err
+		}
+		var r learn.Review
+		if json.Unmarshal(raw, &r) != nil {
+			return bad("not a review")
+		}
+		r.At = at
+		return v.checkReview(l, rubric, points, r)
+	}
 	return bad("unknown kind")
 }
+
+var noteID = regexp.MustCompile(`^[0-9a-z-]{4,40}$`)
