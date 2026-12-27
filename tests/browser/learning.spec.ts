@@ -5,7 +5,7 @@ const small = `${fixtureRoot}/minimal-1.1.mcf.zip`;
 
 async function importSmall(page: Page) {
   await page.goto("/library");
-  await page.locator('input[type="file"]').setInputFiles(small);
+  await page.getByLabel("Import course file").setInputFiles(small);
   await expect(
     page.getByRole("heading", { name: "Minimal MCF Course" }),
   ).toBeVisible();
@@ -49,6 +49,7 @@ test("compiler output can be referenced by the library and opened in the reader"
     page.getByRole("heading", { name: "Package ready" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Add to library" }).click();
+  await expect(page.getByText("was added to your library")).toBeVisible();
   await page.goto("/library");
   await page.getByRole("link", { name: "Start learning" }).click();
   await expect(
@@ -117,7 +118,7 @@ test("cached multi-lesson package navigates between lessons offline", async ({
 }) => {
   await page.goto("/library");
   await page
-    .locator('input[type="file"]')
+    .getByLabel("Import course file")
     .setInputFiles(`${fixtureRoot}/standalone-module.mcf.zip`);
   await page.getByRole("link", { name: "Start learning" }).click();
   const next = page.getByRole("link", {
@@ -171,7 +172,7 @@ test("opens standalone module, standalone lesson, and all-question feature fixtu
 
   for (const fixture of fixtures) {
     await page.goto("/library");
-    await page.locator('input[type="file"]').setInputFiles(fixture.path);
+    await page.getByLabel("Import course file").setInputFiles(fixture.path);
     const card = page
       .locator(".library-card")
       .filter({ hasText: fixture.title });
@@ -198,7 +199,7 @@ test("Reader renders authored rich content across question controls without weak
 }) => {
   await page.goto("/library");
   await page
-    .locator('input[type="file"]')
+    .getByLabel("Import course file")
     .setInputFiles(`${fixtureRoot}/feature-showcase.mcf.zip`);
   const card = page
     .locator(".library-card")

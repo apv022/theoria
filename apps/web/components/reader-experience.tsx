@@ -1439,12 +1439,10 @@ function ReaderCoursePresentation({
               ? "→"
               : "·"}
         </span>
-        <span>
-          {lesson.title}
-          {progress.lessons[lesson.id] ? (
-            <span className="sr-only"> (complete)</span>
-          ) : null}
-        </span>
+        {lesson.title}
+        {progress.lessons[lesson.id] ? (
+          <span className="sr-only"> (complete)</span>
+        ) : null}
       </>
     );
     const shared = {

@@ -4,6 +4,11 @@ import { draftFromResult } from "@theoria/authoring";
 import { WorkerMcfEngine } from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
 import {
+  carryOverProgress,
+  diagnosticText,
+  isQuotaError,
+} from "../lib/library";
+import {
   packageId,
   type LearnerProgress,
   type PackageDraft,
@@ -119,7 +124,7 @@ export function PublishedPackageActions({
     if (result.status !== "ok")
       throw new Error(
         result.status === "error"
-          ? result.diagnostics.map((item) => item.message).join(" ")
+          ? diagnosticText(result.diagnostics)
           : result.status === "unsupported"
             ? result.reason
             : "Validation was cancelled.",
@@ -146,7 +151,8 @@ export function PublishedPackageActions({
     setMessage("Downloading canonical source…");
     void (async () => {
       const result = await validatedSource();
-      if (!toReaderStructure(result.readerPackage))
+      const course = toReaderStructure(result.readerPackage);
+      if (!course)
         throw new Error(
           `${result.summary.manifest.kind} packages cannot open in the learner.`,
         );
@@ -172,15 +178,26 @@ export function PublishedPackageActions({
         origin: "repository",
         source: { type: "package", packageRecordId: localId },
       });
+      const carried = await carryOverProgress(
+        store,
+        course,
+        localId,
+        result.summary.sourceChecksum,
+      );
+      setProgress(await store.progress.get(localId));
       setAdded(true);
       setOtherVersion(false);
-      setMessage(`${manifest.title} was added to this browser.`);
+      setMessage(
+        `${manifest.title} was added to this browser.${carried ? ` Your progress from version ${carried} was carried over.` : ""}`,
+      );
     })()
       .catch((reason) =>
         setError(
-          reason instanceof Error
-            ? reason.message
-            : "The package could not be added.",
+          isQuotaError(reason)
+            ? "Browser storage quota was exceeded. Remove another local package and try again."
+            : reason instanceof Error
+              ? reason.message
+              : "The package could not be added.",
         ),
       )
       .finally(() => setBusy(false));

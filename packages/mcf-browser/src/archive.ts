@@ -248,6 +248,21 @@ export function extractSafeArchive(bytes: Uint8Array): readonly VirtualFile[] {
   return files;
 }
 
+/** One file out of an archive that was checked before, without unpacking the rest. */
+export function extractArchiveFile(
+  bytes: Uint8Array,
+  path: string,
+): Uint8Array | undefined {
+  try {
+    return unzipSync(bytes, {
+      filter: (file) =>
+        file.name === path && file.originalSize <= ARCHIVE_LIMITS.entryBytes,
+    })[path];
+  } catch {
+    return undefined;
+  }
+}
+
 export function normalizeDirectoryFiles(
   input: readonly SerializedFile[],
 ): readonly VirtualFile[] {

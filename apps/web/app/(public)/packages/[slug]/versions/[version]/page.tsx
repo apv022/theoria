@@ -111,12 +111,14 @@ export default async function PackageVersionPage({
           <dt>Manifest version</dt>
           <dd>{String(manifest.version)}</dd>
         </div>
-        <div>
-          <dt>Entry</dt>
-          <dd>
-            <code>{String(manifest.entry)}</code>
-          </dd>
-        </div>
+        {typeof manifest.entry === "string" ? (
+          <div>
+            <dt>Entry</dt>
+            <dd>
+              <code>{manifest.entry}</code>
+            </dd>
+          </div>
+        ) : null}
         <div>
           <dt>Language</dt>
           <dd>{String(manifest.language ?? "Not declared")}</dd>

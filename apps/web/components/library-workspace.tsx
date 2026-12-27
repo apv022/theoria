@@ -1,6 +1,6 @@
 "use client";
 
-import { extractSafeArchive, WorkerMcfEngine } from "@theoria/mcf-browser";
+import { WorkerMcfEngine } from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
 import {
   type LearnerProgress,
@@ -15,6 +15,18 @@ import {
   useState,
   type ChangeEvent,
 } from "react";
+import {
+  parseLearnerBackup,
+  restoreLearnerBackup,
+  type LearnerBackupRecord,
+} from "@theoria/sync";
+import { downloadLearnerBackup } from "../lib/learner-backup";
+import {
+  carryOverProgress,
+  diagnosticText,
+  isQuotaError,
+  packageCover,
+} from "../lib/library";
 import { SyncStatus } from "./sync-status";
 import { PackageCover } from "./package-cover";
 
@@ -28,16 +40,6 @@ const download = (blob: Blob, filename: string): void => {
   anchor.download = filename;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
-};
-
-const coverMediaType = (path: string): string => {
-  const extension = path.toLowerCase().split(".").pop();
-  if (extension === "svg") return "image/svg+xml";
-  if (extension === "png") return "image/png";
-  if (extension === "webp") return "image/webp";
-  if (extension === "gif") return "image/gif";
-  if (extension === "avif") return "image/avif";
-  return "image/jpeg";
 };
 
 export function LibraryWorkspace() {
@@ -73,51 +75,17 @@ export function LibraryWorkspace() {
         ),
       );
       const failures: Record<string, string> = {};
-      await Promise.all(
-        list.map(async (entry) => {
-          try {
-            await store.resolveLibrarySource(entry);
-          } catch (reason) {
-            failures[entry.packageId] =
-              reason instanceof Error
-                ? reason.message
-                : "Corrupt local record.";
-          }
-        }),
-      );
       const nextCovers: Record<string, string> = {};
-      await Promise.all(
-        list.map(async (entry) => {
-          try {
-            const source = await store.resolveLibrarySource(entry);
-            const result = await engine.execute({
-              type: "request",
-              requestId: crypto.randomUUID(),
-              operation: "inspect",
-              input: {
-                type: "archive",
-                name: "package.mcf.zip",
-                bytes: await source.archive.arrayBuffer(),
-              },
-            });
-            if (result.status !== "ok" || !result.summary.manifest.cover)
-              return;
-            const file = extractSafeArchive(
-              new Uint8Array(result.sourceArchive),
-            ).find(
-              (candidate) => candidate.path === result.summary.manifest.cover,
-            );
-            if (file)
-              nextCovers[entry.packageId] = URL.createObjectURL(
-                new Blob([file.bytes], {
-                  type: coverMediaType(file.path),
-                }),
-              );
-          } catch {
-            /* existing corruption handling remains authoritative */
-          }
-        }),
-      );
+      for (const entry of list) {
+        try {
+          const source = await store.resolveLibrarySource(entry);
+          const cover = await packageCover(source.archive);
+          if (cover) nextCovers[entry.packageId] = URL.createObjectURL(cover);
+        } catch (reason) {
+          failures[entry.packageId] =
+            reason instanceof Error ? reason.message : "Corrupt local record.";
+        }
+      }
       setCoverUrls((previous) => {
         Object.values(previous).forEach((url) => URL.revokeObjectURL(url));
         return nextCovers;
@@ -191,7 +159,7 @@ export function LibraryWorkspace() {
     if (result.status !== "ok") {
       setError(
         result.status === "error"
-          ? result.diagnostics.map((item) => item.message).join(" ")
+          ? `${file.name} is not a valid course file.\n${diagnosticText(result.diagnostics)}`
           : result.status === "unsupported"
             ? result.reason
             : "Import was cancelled.",
@@ -200,7 +168,8 @@ export function LibraryWorkspace() {
       setMessage(undefined);
       return;
     }
-    if (!toReaderStructure(result.readerPackage)) {
+    const course = toReaderStructure(result.readerPackage);
+    if (!course) {
       setError(
         `${result.summary.manifest.kind} packages validate, but cannot be opened in the learner.`,
       );
@@ -236,20 +205,69 @@ export function LibraryWorkspace() {
         origin: "imported",
         source: { type: "package", packageRecordId: id },
       });
-      setMessage(`${manifest.title} was added to this browser.`);
+      const carried = await carryOverProgress(
+        store,
+        course,
+        id,
+        result.summary.sourceChecksum,
+      );
+      setMessage(
+        `${manifest.title} was added to this browser.${carried ? ` Your progress from version ${carried} was carried over.` : ""}`,
+      );
       await refresh();
     } catch (reason) {
-      const quota =
-        reason instanceof DOMException &&
-        (reason.name === "QuotaExceededError" ||
-          reason.name === "NS_ERROR_DOM_QUOTA_REACHED");
+      setMessage(undefined);
       setError(
-        quota
+        isQuotaError(reason)
           ? "Browser storage quota was exceeded. Remove another local package and try again."
           : "The package could not be saved. The source file is unchanged; retry or export other local work before clearing browser storage.",
       );
     } finally {
       setBusy(false);
+    }
+  };
+
+  const backUp = async () => {
+    if (!store) return;
+    const titles = new Map(entries.map((item) => [item.packageId, item.title]));
+    const records = (await store.progress.list()).map(
+      (value): LearnerBackupRecord => {
+        const title = titles.get(value.packageId);
+        return { ...(title ? { title } : {}), progress: value };
+      },
+    );
+    downloadLearnerBackup(records);
+    setMessage(
+      `Saved the learning data of ${records.length} course${records.length === 1 ? "" : "s"} to a file. The course files are not in it.`,
+    );
+  };
+
+  const restore = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !store) return;
+    setError(undefined);
+    try {
+      const ids = await restoreLearnerBackup(
+        store,
+        parseLearnerBackup(await file.text()),
+      );
+      const missing = ids.filter(
+        (id) => !entries.some((item) => item.packageId === id),
+      ).length;
+      setMessage(
+        `Restored the learning data of ${ids.length} course${ids.length === 1 ? "" : "s"}.${missing ? ` ${missing} of them ${missing === 1 ? "is" : "are"} not in this library; add the same course file to go on.` : ""}`,
+      );
+      await refresh();
+    } catch (reason) {
+      setMessage(undefined);
+      setError(
+        isQuotaError(reason)
+          ? "Browser storage quota was exceeded. Remove another local package and try again."
+          : reason instanceof Error
+            ? reason.message
+            : "The backup could not be read.",
+      );
     }
   };
 
@@ -328,8 +346,8 @@ export function LibraryWorkspace() {
       ) : null}
       {error ? (
         <div className="storage-error" role="alert">
-          <strong>Local library unavailable</strong>
-          <p>{error}</p>
+          <strong>That didn’t work</strong>
+          <p className="error-lines">{error}</p>
           <Button className="button-secondary" onClick={() => void refresh()}>
             Retry
           </Button>
@@ -457,6 +475,34 @@ export function LibraryWorkspace() {
           </div>
         </div>
       )}
+
+      <section className="learning-backup" aria-labelledby="learning-backup">
+        <h2 id="learning-backup">Your learning data</h2>
+        <p>
+          Answers, scores, bookmarks and reviews are kept in this browser. A
+          browser can clear its storage, so save a copy now and then.
+        </p>
+        <div className="actions">
+          <Button
+            className="button-secondary"
+            onClick={() =>
+              void backUp().catch(() =>
+                setError("The learning data could not be read."),
+              )
+            }
+          >
+            Back up learning data
+          </Button>
+          <label className="button button-secondary">
+            Restore a backup
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={(event) => void restore(event)}
+            />
+          </label>
+        </div>
+      </section>
 
       <Notice title="Package data and progress stay separate">
         Removing or exporting a package is distinct from restarting responses

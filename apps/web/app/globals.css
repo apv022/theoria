@@ -5725,3 +5725,30 @@ progress.reader-progress-bar::-moz-progress-bar {
     width: 100%;
   }
 }
+
+.learning-backup {
+  margin: 2.5rem 0;
+  border-top: 1px solid var(--line);
+  padding-top: 1.5rem;
+}
+.learning-backup p {
+  max-width: 60ch;
+  color: var(--muted);
+}
+.learning-backup label.button {
+  position: relative;
+}
+.learning-backup input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.learning-backup label.button:focus-within {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.error-lines {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
