@@ -10,6 +10,7 @@ import type {
 import type {
   CompilationRecord,
   ImportedPackage,
+  LearnerAssessmentState,
   LearnerProgress,
   LibraryEntry,
   PackageDraft,
@@ -224,6 +225,39 @@ const unionBooleans = (
   return result;
 };
 
+const mergeRecords = <T>(
+  left: Readonly<Record<string, T>> | undefined,
+  right: Readonly<Record<string, T>> | undefined,
+  merge: (left: T, right: T) => T,
+): Record<string, T> => {
+  const result: Record<string, T> = { ...left };
+  for (const [key, value] of Object.entries(right ?? {}))
+    result[key] = key in result ? merge(result[key]!, value) : value;
+  return result;
+};
+
+const newestBy =
+  <T>(time: (value: T) => string) =>
+  (left: T, right: T): T =>
+    time(left) >= time(right) ? left : right;
+
+const betterAttempt = (
+  left: LearnerAssessmentState,
+  right: LearnerAssessmentState,
+): boolean => {
+  const rank = (value: LearnerAssessmentState) => [
+    Number(value.passed === true),
+    Number(!value.pendingManual),
+    value.possible > 0 ? value.score : 0,
+  ];
+  const [a, b] = [rank(left), rank(right)];
+  const different = a.findIndex((value, index) => value !== b[index]);
+  return different < 0
+    ? left.submittedAt >= right.submittedAt
+    : a[different]! > b[different]!;
+};
+
+/** One record out of two copies of a learner's progress. Nothing a learner wrote is dropped. */
 export function mergeProgress(
   local: LearnerProgress,
   remote: LearnerProgress,
@@ -235,49 +269,29 @@ export function mergeProgress(
 
   const newer =
     local.updatedAt.localeCompare(remote.updatedAt) >= 0 ? local : remote;
-  const questions = { ...local.questions };
-  for (const [id, incoming] of Object.entries(remote.questions)) {
-    const current = questions[id];
-    if (!current) questions[id] = incoming;
-    else {
-      const newest =
-        current.updatedAt.localeCompare(incoming.updatedAt) >= 0
-          ? current
-          : incoming;
-      questions[id] = {
+  const questions = mergeRecords(
+    local.questions,
+    remote.questions,
+    (left, right) => {
+      const newest = left.updatedAt >= right.updatedAt ? left : right;
+      return {
+        // The verdict belongs to the answer it was given for, so it comes along with that answer.
         ...newest,
-        complete: current.complete || incoming.complete,
-        correct:
-          current.correct === true || incoming.correct === true
-            ? true
-            : newest.correct,
-        attempted: current.attempted || incoming.attempted,
-        checked: current.checked || incoming.checked,
-        earned: Math.max(current.earned ?? 0, incoming.earned ?? 0),
-        attempts: Math.max(current.attempts, incoming.attempts),
+        complete: left.complete || right.complete,
+        attempted: left.attempted || right.attempted,
+        attempts: Math.max(left.attempts, right.attempts),
       };
-    }
-  }
-  const assessments = { ...local.assessments };
-  for (const [id, incoming] of Object.entries(remote.assessments)) {
-    const current = assessments[id];
-    if (!current) assessments[id] = incoming;
-    else
-      assessments[id] = {
-        ...(current.submittedAt.localeCompare(incoming.submittedAt) >= 0
-          ? current
-          : incoming),
-        submitted: current.submitted || incoming.submitted,
-        score: Math.max(current.score, incoming.score),
-        possible: Math.max(current.possible, incoming.possible),
-        passed:
-          current.passed === true || incoming.passed === true
-            ? true
-            : (current.passed ?? incoming.passed),
-        pendingManual: current.pendingManual || incoming.pendingManual,
-        attempts: Math.max(current.attempts, incoming.attempts),
-      };
-  }
+    },
+  );
+  const assessments = mergeRecords(
+    local.assessments,
+    remote.assessments,
+    (left, right) => ({
+      // One attempt as a whole: mixing the numbers of two would make a score nobody got.
+      ...(betterAttempt(left, right) ? left : right),
+      attempts: Math.max(left.attempts, right.attempts),
+    }),
+  );
   const completedAt =
     local.completedAt && remote.completedAt
       ? local.completedAt > remote.completedAt
@@ -290,6 +304,29 @@ export function mergeProgress(
     resetGeneration: localGeneration,
     questions,
     assessments,
+    questionOrders: { ...remote.questionOrders, ...local.questionOrders },
+    matchingOrders: { ...remote.matchingOrders, ...local.matchingOrders },
+    orderingOrders: { ...remote.orderingOrders, ...local.orderingOrders },
+    assignmentSubmissions: mergeRecords(
+      local.assignmentSubmissions,
+      remote.assignmentSubmissions,
+      newestBy((item) => item.submittedAt),
+    ),
+    assignmentDrafts: mergeRecords(
+      local.assignmentDrafts,
+      remote.assignmentDrafts,
+      newestBy((item) => item.updatedAt),
+    ),
+    reviews: mergeRecords(
+      local.reviews,
+      remote.reviews,
+      newestBy((item) => item.updatedAt),
+    ),
+    bookmarks: mergeRecords(
+      local.bookmarks,
+      remote.bookmarks,
+      newestBy((item) => item.removedAt ?? item.createdAt),
+    ),
     activities: unionBooleans(local.activities, remote.activities),
     lessons: unionBooleans(local.lessons, remote.lessons),
     viewedActivities: unionBooleans(
@@ -645,9 +682,16 @@ export class TheoriaSyncEngine {
       signal,
     );
     if (remoteRecord.category === "progress") {
+      // The sync records know which copy was restarted; the values themselves may not.
       const merged = mergeProgress(
-        localValue as LearnerProgress,
-        remoteValue as LearnerProgress,
+        {
+          ...(localValue as LearnerProgress),
+          resetGeneration: state.resetGeneration,
+        },
+        {
+          ...(remoteValue as LearnerProgress),
+          resetGeneration: remoteRecord.resetGeneration,
+        },
       );
       await this.local.applyRemote("progress", remoteRecord.stableId, merged, {
         remoteRevision: remoteRecord.revision,
@@ -782,6 +826,8 @@ export class TheoriaSyncEngine {
     return (value as CompilationRecord).id;
   }
 }
+
+export * from "./backup";
 
 export const syncStatusLabel = (
   record: LocalSyncRecord | undefined,

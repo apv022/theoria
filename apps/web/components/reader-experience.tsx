@@ -10,34 +10,63 @@ import {
   packageId as asPackageId,
   type LearnerProgress,
   type LearnerQuestionState,
+  type LearnerReview,
   type LibraryEntry,
 } from "@theoria/package-model";
 import {
+  activityEvaluation,
   activityKey,
+  activityParts,
+  assessmentScore,
   checkQuestion,
   compatibleProgress,
   coursePercent,
+  currentReview,
+  deliveredQuestions,
+  draftAssignment,
+  findRubric,
+  isBookmarked,
+  isManual,
   lessonsOf,
   markActivityComplete,
   markActivityViewed,
+  needsManualMark,
   prepareActivity,
   questionKey,
   recordResponse,
   refreshAllCompletion,
-  renderRichContent,
+  reviewPoints,
+  saveReview,
   submitAssessment,
   submitAssignment,
+  toggleBookmark,
   toReaderStructure,
   type AssetResolver,
   type ReaderActivity,
+  type ReaderLesson,
   type ReaderQuestion,
   type ReaderStructure,
 } from "@theoria/reader";
 import { Button, Status } from "@theoria/ui";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
+import {
+  lessonAddress,
+  lessonFromAddress,
+  openLessonAddress,
+} from "../lib/lesson-address";
+import { downloadLearnerBackup } from "../lib/learner-backup";
+import { createSaver } from "../lib/saver";
+import { BookmarkButton, BookmarkList, CourseSearch } from "./course-tools";
+import { LessonLinkContext, RichContent } from "./rich-content";
 import { SyncStatus } from "./sync-status";
 
 const store =
@@ -68,16 +97,20 @@ const mime = (path: string): string => {
 const createAssets = (
   files: readonly SerializedFile[],
 ): { readonly resolve: AssetResolver; readonly revoke: () => void } => {
+  const byPath = new Map(files.map((file) => [file.path, file]));
   const urls = new Map<string, string>();
-  for (const file of files) {
-    if (file.path === "manifest.yaml" || file.path.endsWith(".mcf")) continue;
-    urls.set(
-      file.path,
-      URL.createObjectURL(new Blob([file.bytes], { type: mime(file.path) })),
-    );
-  }
   return {
-    resolve: (path) => urls.get(path),
+    resolve: (path) => {
+      const known = urls.get(path);
+      if (known) return known;
+      const file = byPath.get(path);
+      if (!file) return undefined;
+      const url = URL.createObjectURL(
+        new Blob([file.bytes], { type: mime(path) }),
+      );
+      urls.set(path, url);
+      return url;
+    },
     revoke: () => {
       for (const url of urls.values()) URL.revokeObjectURL(url);
       urls.clear();
@@ -85,56 +118,55 @@ const createAssets = (
   };
 };
 
-function RichContent({
-  source,
-  lesson,
-  course,
-  resolveAsset,
-}: {
-  readonly source: string;
-  readonly lesson: ReturnType<typeof lessonsOf>[number];
-  readonly course: ReaderStructure;
-  readonly resolveAsset: AssetResolver;
-}) {
-  const rendered = useMemo(
-    () => renderRichContent(source, lesson, course, resolveAsset),
-    [course, lesson, resolveAsset, source],
-  );
-  return (
-    <>
-      <div
-        className="reader-rich"
-        dangerouslySetInnerHTML={{ __html: rendered.html }}
-      />
-      {rendered.hasRemoteResources ? (
-        <p className="offline-limit">
-          Some media is remote and may be unavailable offline.
-        </p>
-      ) : null}
-    </>
-  );
-}
+const pointsText = (value: number): string =>
+  String(Math.round(value * 100) / 100);
 
+type ReviewHandler = (review: {
+  readonly levels?: Readonly<Record<string, string>>;
+  readonly points?: number;
+  readonly note?: string;
+}) => void;
+
+/** A rubric to read before the work, and to judge one's own work by after it was handed in. */
 function Rubric({
   rubricId,
+  reviewKey,
+  points,
+  review,
+  onReview,
   lesson,
   course,
   resolveAsset,
 }: {
   readonly rubricId: string | undefined;
-  readonly lesson: ReturnType<typeof lessonsOf>[number];
+  readonly reviewKey: string;
+  /** Points the review is worth when there is no rubric. */
+  readonly points?: number;
+  readonly review?: LearnerReview | undefined;
+  /** Set once there is work to review. */
+  readonly onReview?: ReviewHandler | undefined;
+  readonly lesson: ReaderLesson;
   readonly course: ReaderStructure;
   readonly resolveAsset: AssetResolver;
 }) {
-  const rubric = rubricId
-    ? ((lesson.rubrics ?? []).find((item) => item.id === rubricId) ??
-      (course.rubrics ?? []).find((item) => item.id === rubricId))
-    : undefined;
-  if (!rubric) return null;
+  const rubric = findRubric(course, lesson, rubricId);
+  if (!rubric && !onReview) return null;
+  const headingId = `rubric-${reviewKey}`;
+  const total = reviewPoints(course, lesson, rubricId, points ?? 0, review);
+  const update: ReviewHandler = (patch) =>
+    onReview?.({
+      ...(review?.levels ? { levels: review.levels } : {}),
+      ...(review?.points === undefined ? {} : { points: review.points }),
+      ...(review?.note ? { note: review.note } : {}),
+      ...patch,
+    });
   return (
-    <section className="reader-rubric" aria-labelledby={`rubric-${rubric.id}`}>
-      <h4 id={`rubric-${rubric.id}`}>{rubric.title}</h4>
-      {rubric.description ? (
+    <section className="reader-rubric" aria-labelledby={headingId}>
+      <h4 id={headingId}>
+        {rubric?.title ?? "Review your own answer"}
+        {rubric && onReview ? " — review your own work" : ""}
+      </h4>
+      {rubric?.description ? (
         <RichContent
           source={rubric.description}
           lesson={lesson}
@@ -142,46 +174,127 @@ function Rubric({
           resolveAsset={resolveAsset}
         />
       ) : null}
-      <div className="rubric-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Criterion</th>
-              <th>Levels</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rubric.criteria.map((criterion) => (
-              <tr key={criterion.id}>
-                <th scope="row">
-                  <RichContent
-                    source={criterion.description}
-                    lesson={lesson}
-                    course={course}
-                    resolveAsset={resolveAsset}
-                  />
-                </th>
-                <td>
-                  <ul>
-                    {criterion.levels.map((level) => (
-                      <li key={level.id}>
-                        <RichContent
-                          source={level.description}
-                          lesson={lesson}
-                          course={course}
-                          resolveAsset={resolveAsset}
-                        />
-                        <span>{level.points} points</span>
-                      </li>
-                    ))}
-                  </ul>
-                </td>
+      {rubric ? (
+        <div className="rubric-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Criterion</th>
+                <th>Levels</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p>Manual review is required; Theoria does not invent a grade.</p>
+            </thead>
+            <tbody>
+              {rubric.criteria.map((criterion) => {
+                const criterionId = `${headingId}-${criterion.id}`;
+                return (
+                  <tr key={criterion.id}>
+                    <th scope="row" id={criterionId}>
+                      <RichContent
+                        source={criterion.description}
+                        lesson={lesson}
+                        course={course}
+                        resolveAsset={resolveAsset}
+                      />
+                    </th>
+                    <td>
+                      <ul
+                        {...(onReview
+                          ? {
+                              role: "radiogroup",
+                              "aria-labelledby": criterionId,
+                            }
+                          : {})}
+                      >
+                        {criterion.levels.map((level) => {
+                          const content = (
+                            <>
+                              <RichContent
+                                source={level.description}
+                                lesson={lesson}
+                                course={course}
+                                resolveAsset={resolveAsset}
+                              />
+                              <span>{level.points} points</span>
+                            </>
+                          );
+                          const levelId = `${criterionId}-${level.id}`;
+                          return onReview ? (
+                            <li key={level.id} role="none">
+                              <div className="reader-option">
+                                <input
+                                  id={levelId}
+                                  type="radio"
+                                  name={criterionId}
+                                  checked={
+                                    review?.levels?.[criterion.id] === level.id
+                                  }
+                                  onChange={() =>
+                                    update({
+                                      levels: {
+                                        ...review?.levels,
+                                        [criterion.id]: level.id,
+                                      },
+                                    })
+                                  }
+                                />
+                                <label htmlFor={levelId}>{content}</label>
+                              </div>
+                            </li>
+                          ) : (
+                            <li key={level.id}>{content}</li>
+                          );
+                        })}
+                      </ul>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : onReview ? (
+        <label className="text-response">
+          Points, from 0 to {points}
+          <input
+            type="number"
+            min={0}
+            max={points}
+            step="any"
+            value={review?.points ?? ""}
+            onChange={(event) => {
+              const value = event.target.valueAsNumber;
+              onReview({
+                ...(review?.note ? { note: review.note } : {}),
+                ...(Number.isFinite(value) ? { points: value } : {}),
+              });
+            }}
+          />
+        </label>
+      ) : null}
+      {onReview ? (
+        <>
+          <label className="text-response">
+            Note to yourself
+            <textarea
+              rows={2}
+              value={review?.note ?? ""}
+              onChange={(event) => update({ note: event.target.value })}
+            />
+          </label>
+          <p role="status">
+            {total
+              ? `Your own review: ${pointsText(total.earned)} of ${pointsText(total.possible)} points.`
+              : rubric
+                ? "Choose a level for each criterion to review your own work."
+                : "Give yourself points to review your own answer."}
+          </p>
+          <p className="manual-state">
+            This is your own judgement. It is never shown as a teacher’s grade.
+          </p>
+        </>
+      ) : (
+        <p>Manual review is required; Theoria does not invent a grade.</p>
+      )}
     </section>
   );
 }
@@ -198,7 +311,7 @@ function OrderingControl({
   readonly question: ReaderQuestion;
   readonly value: unknown;
   readonly state: LearnerQuestionState | undefined;
-  readonly lesson: ReturnType<typeof lessonsOf>[number];
+  readonly lesson: ReaderLesson;
   readonly course: ReaderStructure;
   readonly resolveAsset: AssetResolver;
   readonly onChange: (value: unknown) => void;
@@ -207,9 +320,27 @@ function OrderingControl({
     ? (value as string[])
     : (question.items ?? []).map((item) => item.id);
   const items = new Map((question.items ?? []).map((item) => [item.id, item]));
+  const list = useRef<HTMLOListElement>(null);
+  const moved = useRef<{ readonly index: number; readonly up: boolean }>(
+    undefined,
+  );
+  const [announcement, setAnnouncement] = useState("");
+  // The browser drops the focus of a button that is moved in the page.
+  useEffect(() => {
+    if (!moved.current) return;
+    const buttons =
+      list.current?.children[
+        moved.current.index
+      ]?.querySelectorAll<HTMLButtonElement>("button");
+    const first = buttons?.[moved.current.up ? 0 : 1];
+    (first?.disabled ? buttons?.[moved.current.up ? 1 : 0] : first)?.focus();
+    moved.current = undefined;
+  });
   const move = (index: number, direction: -1 | 1) => {
     const target = index + direction;
     if (target < 0 || target >= ids.length) return;
+    moved.current = { index: target, up: direction < 0 };
+    setAnnouncement(`Moved to place ${target + 1} of ${ids.length}.`);
     const next = [...ids];
     const item = next[index]!;
     next[index] = next[target]!;
@@ -217,53 +348,58 @@ function OrderingControl({
     onChange(next);
   };
   return (
-    <ol className="ordering-control" aria-label="Items to order">
-      {ids.map((id, index) => (
-        <li key={id}>
-          <div id={`ordering-${question.id}-${id}`}>
-            <RichContent
-              source={items.get(id)?.text ?? id}
-              lesson={lesson}
-              course={course}
-              resolveAsset={resolveAsset}
-            />
-            {state?.checked &&
-            items.get(id) &&
-            "feedback" in items.get(id)! &&
-            typeof items.get(id)!.feedback === "string" ? (
-              <div className="reader-option-feedback">
-                <RichContent
-                  source={String(items.get(id)!.feedback)}
-                  lesson={lesson}
-                  course={course}
-                  resolveAsset={resolveAsset}
-                />
-              </div>
-            ) : null}
-          </div>
-          <span className="actions">
-            <Button
-              className="button-secondary"
-              aria-label={`Move item ${index + 1} up`}
-              aria-describedby={`ordering-${question.id}-${id}`}
-              disabled={index === 0}
-              onClick={() => move(index, -1)}
-            >
-              ↑
-            </Button>
-            <Button
-              className="button-secondary"
-              aria-label={`Move item ${index + 1} down`}
-              aria-describedby={`ordering-${question.id}-${id}`}
-              disabled={index === ids.length - 1}
-              onClick={() => move(index, 1)}
-            >
-              ↓
-            </Button>
-          </span>
-        </li>
-      ))}
-    </ol>
+    <>
+      <p className="sr-only" role="status">
+        {announcement}
+      </p>
+      <ol className="ordering-control" aria-label="Items to order" ref={list}>
+        {ids.map((id, index) => (
+          <li key={id}>
+            <div id={`ordering-${question.id}-${id}`}>
+              <RichContent
+                source={items.get(id)?.text ?? id}
+                lesson={lesson}
+                course={course}
+                resolveAsset={resolveAsset}
+              />
+              {state?.checked &&
+              items.get(id) &&
+              "feedback" in items.get(id)! &&
+              typeof items.get(id)!.feedback === "string" ? (
+                <div className="reader-option-feedback">
+                  <RichContent
+                    source={String(items.get(id)!.feedback)}
+                    lesson={lesson}
+                    course={course}
+                    resolveAsset={resolveAsset}
+                  />
+                </div>
+              ) : null}
+            </div>
+            <span className="actions">
+              <Button
+                className="button-secondary"
+                aria-label={`Move item ${index + 1} up`}
+                aria-describedby={`ordering-${question.id}-${id}`}
+                disabled={index === 0}
+                onClick={() => move(index, -1)}
+              >
+                ↑
+              </Button>
+              <Button
+                className="button-secondary"
+                aria-label={`Move item ${index + 1} down`}
+                aria-describedby={`ordering-${question.id}-${id}`}
+                disabled={index === ids.length - 1}
+                onClick={() => move(index, 1)}
+              >
+                ↓
+              </Button>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -272,16 +408,18 @@ function QuestionControl({
   state,
   matchingOrder,
   orderingOrder,
+  labelId,
   lesson,
   course,
   resolveAsset,
   onChange,
 }: {
   readonly question: ReaderQuestion;
+  readonly labelId: string;
   readonly state: LearnerQuestionState | undefined;
   readonly matchingOrder: readonly string[] | undefined;
   readonly orderingOrder: readonly string[] | undefined;
-  readonly lesson: ReturnType<typeof lessonsOf>[number];
+  readonly lesson: ReaderLesson;
   readonly course: ReaderStructure;
   readonly resolveAsset: AssetResolver;
   readonly onChange: (value: unknown) => void;
@@ -403,13 +541,18 @@ function QuestionControl({
                     name={`${question.id}-${premise.id}`}
                     value={id}
                     checked={value[premise.id] === id}
-                    disabled={
-                      !question.reuse_responses &&
-                      id !== value[premise.id] &&
-                      selected.has(id)
-                    }
-                    onChange={(event) =>
-                      onChange({ ...value, [premise.id]: event.target.value })
+                    onChange={() =>
+                      onChange({
+                        // Without reuse a response has one place, so choosing it here moves it.
+                        ...(question.reuse_responses
+                          ? value
+                          : Object.fromEntries(
+                              Object.entries(value).filter(
+                                ([, used]) => used !== id,
+                              ),
+                            )),
+                        [premise.id]: id,
+                      })
                     }
                   />
                   <label htmlFor={`${question.id}-${premise.id}-${id}`}>
@@ -419,6 +562,13 @@ function QuestionControl({
                       course={course}
                       resolveAsset={resolveAsset}
                     />
+                    {!question.reuse_responses &&
+                    selected.has(id) &&
+                    value[premise.id] !== id ? (
+                      <small className="matching-used">
+                        Used for another item. Choosing it here moves it.
+                      </small>
+                    ) : null}
                   </label>
                   {state?.checked &&
                   value[premise.id] === id &&
@@ -461,6 +611,7 @@ function QuestionControl({
         rows={7}
         value={String(response ?? "")}
         onChange={(event) => onChange(event.target.value)}
+        aria-describedby={labelId}
         aria-label={
           question.type === "essay" ? "Essay response" : "Open response"
         }
@@ -468,11 +619,15 @@ function QuestionControl({
     );
   }
   return (
-    <label className="text-response">
+    <label className="text-response text-response-short">
       <span className="sr-only">Response</span>
       <input
         type={question.type === "numeric" ? "number" : "text"}
         step={question.type === "numeric" ? "any" : undefined}
+        aria-describedby={labelId}
+        autoComplete="off"
+        // Scrolling the page must not change a number that was typed.
+        onWheel={(event) => event.currentTarget.blur()}
         value={String(response ?? "")}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -481,48 +636,86 @@ function QuestionControl({
   );
 }
 
+function verdictText(
+  question: ReaderQuestion,
+  state: LearnerQuestionState | undefined,
+  assessment: boolean,
+): string | undefined {
+  if (!state?.checked || state.correct === null) return undefined;
+  if (state.correct) return "Correct — nicely done.";
+  if (state.earned)
+    return `Partly right: ${pointsText(state.earned)} of ${pointsText(question.points)} points.`;
+  return assessment ? "Not correct." : "Not quite. Try again.";
+}
+
 function QuestionView({
   question,
+  number,
+  count,
   lesson,
   activity,
   course,
   progress,
   resolveAsset,
-  assessment,
   onProgress,
 }: {
   readonly question: ReaderQuestion;
-  readonly lesson: ReturnType<typeof lessonsOf>[number];
+  readonly number: number;
+  readonly count: number;
+  readonly lesson: ReaderLesson;
   readonly activity: ReaderActivity;
   readonly course: ReaderStructure;
   readonly progress: LearnerProgress;
   readonly resolveAsset: AssetResolver;
-  readonly assessment: boolean;
   readonly onProgress: (state: LearnerProgress) => void;
 }) {
   const [message, setMessage] = useState<string>();
   const [hint, setHint] = useState(false);
+  const [explained, setExplained] = useState(false);
   const key = questionKey(lesson.id, activity.id, question.id);
+  const labelId = `question-${key}`;
   const state = progress.questions[key];
-  const update = (value: unknown) =>
+  const assessment = activity.type === "assessment";
+  const manual = isManual(question);
+  const update = (value: unknown) => {
+    setMessage(undefined);
     onProgress(recordResponse(progress, lesson.id, activity, question, value));
+  };
   const check = () => {
     const result = checkQuestion(progress, lesson.id, activity, question);
     onProgress(result.state);
-    setMessage(
-      result.result.feedback[0] ??
-        (result.result.correct === null
-          ? question.evaluation === "manual"
-            ? "Response saved. Manual review is pending."
-            : "Completion requirements met."
-          : result.result.correct
-            ? "Correct — nicely done."
-            : "Not quite. Try again."),
-    );
+    setExplained(false);
+    setMessage(result.result.feedback[0]);
   };
+  const feedback = message ?? verdictText(question, state, assessment);
+  const showExplanation =
+    state?.checked && (assessment || state.correct !== false || explained);
+  const choices =
+    question.type === "multiple_choice" || question.type === "true_false";
+  const handedIn = assessment
+    ? Boolean(
+        progress.assessments[activityKey(lesson.id, activity.id)]?.submitted,
+      )
+    : Boolean(state?.checked);
   return (
-    <section className="reader-question" aria-labelledby={`question-${key}`}>
-      <div id={`question-${key}`}>
+    <section
+      className="reader-question"
+      aria-labelledby={labelId}
+      id={`place-${key}`}
+      tabIndex={-1}
+    >
+      {count > 1 ? (
+        <p className="question-number">
+          Question {number} of {count}
+          {question.required ? "" : " · optional"}
+          {question.points === 1
+            ? ""
+            : question.points === 0
+              ? " · no points"
+              : ` · ${pointsText(question.points)} points`}
+        </p>
+      ) : null}
+      <div id={labelId}>
         <RichContent
           source={question.prompt}
           lesson={lesson}
@@ -530,9 +723,17 @@ function QuestionView({
           resolveAsset={resolveAsset}
         />
       </div>
-      <div className="reader-responses">
+      <div
+        className="reader-responses"
+        {...(choices
+          ? { role: "radiogroup", "aria-labelledby": labelId }
+          : question.type === "multiple_select"
+            ? { role: "group", "aria-labelledby": labelId }
+            : {})}
+      >
         <QuestionControl
           question={question}
+          labelId={labelId}
           state={state}
           matchingOrder={progress.matchingOrders[key]}
           orderingOrder={progress.orderingOrders[key]}
@@ -554,14 +755,31 @@ function QuestionView({
         ) : null}
         {!assessment ? (
           <Button onClick={check}>
-            {question.evaluation === "manual" ||
-            question.evaluation === "ungraded"
+            {manual || question.evaluation === "ungraded"
               ? "Submit response"
-              : question.evaluation === "completion" ||
-                  question.type === "essay" ||
-                  question.type === "open_response"
+              : question.evaluation === "completion"
                 ? "Check completion"
                 : "Check answer"}
+          </Button>
+        ) : null}
+        {needsManualMark(lesson.completion, { question: question.id }) ? (
+          <Button
+            className="button-secondary"
+            disabled={progress.manualCompletions[key] === true}
+            onClick={() =>
+              onProgress(
+                markActivityComplete(
+                  progress,
+                  lesson.id,
+                  activity,
+                  question.id,
+                ),
+              )
+            }
+          >
+            {progress.manualCompletions[key]
+              ? "Marked complete"
+              : "Mark question complete"}
           </Button>
         ) : null}
       </div>
@@ -575,27 +793,45 @@ function QuestionView({
           />
         </div>
       ) : null}
-      {message ? (
-        <div className="reader-feedback" aria-live="polite">
-          <RichContent
-            source={message}
-            lesson={lesson}
-            course={course}
-            resolveAsset={resolveAsset}
-          />
-        </div>
+      {/* Always in the page: a live region that appears together with its text is often not read out. */}
+      <div role="status" className="question-verdict">
+        {feedback ? (
+          <p
+            className="reader-feedback"
+            data-verdict={
+              message || state?.correct === null
+                ? undefined
+                : state?.correct
+                  ? "right"
+                  : state?.earned
+                    ? "partly"
+                    : "wrong"
+            }
+          >
+            {feedback}
+          </p>
+        ) : null}
+      </div>
+      {question.explanation && state?.checked ? (
+        showExplanation ? (
+          <div className="reader-explanation">
+            <RichContent
+              source={question.explanation}
+              lesson={lesson}
+              course={course}
+              resolveAsset={resolveAsset}
+            />
+          </div>
+        ) : (
+          <Button
+            className="button-secondary explanation-button"
+            onClick={() => setExplained(true)}
+          >
+            Show explanation
+          </Button>
+        )
       ) : null}
-      {state?.checked && question.explanation ? (
-        <div className="reader-explanation">
-          <RichContent
-            source={question.explanation}
-            lesson={lesson}
-            course={course}
-            resolveAsset={resolveAsset}
-          />
-        </div>
-      ) : null}
-      {question.evaluation === "manual" ? (
+      {manual ? (
         <p className="manual-state">
           This response requires manual review. It is saved locally without a
           grade.
@@ -606,12 +842,32 @@ function QuestionView({
           This response is ungraded and saved without correctness evaluation.
         </p>
       ) : null}
-      <Rubric
-        rubricId={question.rubric}
-        lesson={lesson}
-        course={course}
-        resolveAsset={resolveAsset}
-      />
+      {manual ? (
+        <Rubric
+          rubricId={question.rubric}
+          reviewKey={key}
+          points={question.points}
+          review={currentReview(progress, key)}
+          onReview={
+            handedIn && state && question.points + (question.rubric ? 1 : 0) > 0
+              ? (review) =>
+                  onProgress(
+                    saveReview(
+                      progress,
+                      course,
+                      lesson,
+                      activity,
+                      question,
+                      review,
+                    ),
+                  )
+              : undefined
+          }
+          lesson={lesson}
+          course={course}
+          resolveAsset={resolveAsset}
+        />
+      ) : null}
     </section>
   );
 }
@@ -627,10 +883,15 @@ function AssignmentView({
   readonly progress: LearnerProgress;
   readonly onProgress: (state: LearnerProgress) => void;
 }) {
-  const existing =
-    progress.assignmentSubmissions[activityKey(lessonId, activity.id)];
-  const [text, setText] = useState(existing?.text ?? "");
-  const [url, setUrl] = useState(existing?.url ?? "");
+  const key = activityKey(lessonId, activity.id);
+  const existing = progress.assignmentSubmissions[key];
+  const draft = progress.assignmentDrafts?.[key];
+  const latest =
+    draft && (!existing || draft.updatedAt > existing.submittedAt)
+      ? draft
+      : existing;
+  const text = latest?.text ?? "";
+  const url = latest?.url ?? "";
   const [files, setFiles] = useState<
     readonly {
       readonly name: string;
@@ -640,53 +901,81 @@ function AssignmentView({
   >(existing?.files ?? []);
   const [message, setMessage] = useState<string>();
   if (!activity.submission) return null;
+  const { submission } = activity;
+  const write = (patch: { text?: string; url?: string }) => {
+    setMessage(undefined);
+    onProgress(
+      draftAssignment(progress, lessonId, activity, { text, url, ...patch }),
+    );
+  };
   return (
     <section className="assignment-ui">
       <h4>Submission requirements</h4>
       <dl>
         <dt>Modes</dt>
-        <dd>{activity.submission.modes.join(", ")}</dd>
+        <dd>{submission.modes.join(", ")}</dd>
         <dt>Evaluation</dt>
-        <dd>{activity.evaluation ?? "manual"}</dd>
+        <dd>{activityEvaluation(activity)}</dd>
+        {submission.modes.includes("file") &&
+        (submission.minimum_files || submission.maximum_files) ? (
+          <>
+            <dt>Files</dt>
+            <dd>
+              {submission.minimum_files ?? 0} to{" "}
+              {submission.maximum_files ?? "any number"}
+            </dd>
+          </>
+        ) : null}
+        {submission.accepted_media_types?.length ? (
+          <>
+            <dt>File types</dt>
+            <dd>{submission.accepted_media_types.join(", ")}</dd>
+          </>
+        ) : null}
       </dl>
-      {activity.submission.modes.includes("text") ? (
+      {submission.modes.includes("text") ? (
         <label>
           Text response
           <textarea
             rows={6}
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => write({ text: event.target.value })}
           />
         </label>
       ) : null}
-      {activity.submission.modes.includes("url") ? (
+      {submission.modes.includes("url") ? (
         <label>
           URL response
           <input
             type="url"
             value={url}
-            onChange={(event) => setUrl(event.target.value)}
+            onChange={(event) => write({ url: event.target.value })}
           />
         </label>
       ) : null}
-      {activity.submission.modes.includes("file") ? (
-        <label>
-          Local file metadata
-          <input
-            type="file"
-            multiple={activity.submission.maximum_files !== 1}
-            accept={activity.submission.accepted_media_types?.join(",")}
-            onChange={(event) =>
-              setFiles(
-                [...(event.target.files ?? [])].map((file) => ({
-                  name: file.name,
-                  size: file.size,
-                  type: file.type,
-                })),
-              )
-            }
-          />
-        </label>
+      {submission.modes.includes("file") ? (
+        <>
+          <label>
+            Local file metadata
+            <input
+              type="file"
+              multiple={submission.maximum_files !== 1}
+              accept={submission.accepted_media_types?.join(",")}
+              onChange={(event) =>
+                setFiles(
+                  [...(event.target.files ?? [])].map((file) => ({
+                    name: file.name,
+                    size: file.size,
+                    type: file.type,
+                  })),
+                )
+              }
+            />
+          </label>
+          {files.length ? (
+            <p>Files: {files.map((file) => file.name).join(", ")}</p>
+          ) : null}
+        </>
       ) : null}
       <Button
         onClick={() => {
@@ -699,15 +988,67 @@ function AssignmentView({
           setMessage(result.message);
         }}
       >
-        Submit locally
+        {existing ? "Submit again" : "Submit locally"}
       </Button>
-      {message ? <p aria-live="polite">{message}</p> : null}
+      <p role="status">
+        {message ??
+          (existing
+            ? `Submitted locally on ${new Date(existing.submittedAt).toLocaleString()}.${latest === draft ? " You changed it after that." : ""}`
+            : "")}
+      </p>
       <p>
-        File names and metadata are saved; file contents are not uploaded.
-        Instructor delivery requires a future host platform.
+        What you type is kept on this device. File names and metadata are saved;
+        file contents are not uploaded. Instructor delivery requires a future
+        host platform.
       </p>
     </section>
   );
+}
+
+function assessmentText(
+  assessment: LearnerProgress["assessments"][string],
+): string {
+  const score = assessmentScore(assessment);
+  const attempt =
+    assessment.attempts > 1 ? ` Attempt ${assessment.attempts}.` : "";
+  if (score === undefined)
+    return `Submitted.${assessment.pendingManual ? " Manual review pending." : " There were no points to score."}${attempt}`;
+  const percent = `${Math.round(score * 100)}%`;
+  if (assessment.pendingManual)
+    return `Provisional automatic score: ${percent}. Manual review pending.${attempt}`;
+  const outcome =
+    assessment.passed === null
+      ? "Submission complete."
+      : assessment.passed
+        ? "Passed."
+        : "Not passed. Retry when ready.";
+  return `${assessment.selfReviewed ? "Score with your own review" : "Submitted score"}: ${percent}. ${outcome}${attempt}`;
+}
+
+const activityNames = {
+  notes: "Notes",
+  practice: "Practice",
+  assessment: "Assessment",
+  assignment: "Assignment",
+} as const;
+
+function activityLabel(activity: ReaderActivity): string {
+  const evaluation = activityEvaluation(activity);
+  return [
+    activityNames[activity.type],
+    ...(activity.type === "notes" || evaluation === "automatic"
+      ? []
+      : [
+          evaluation === "manual"
+            ? "manual review"
+            : evaluation === "completion"
+              ? "checked for completion"
+              : "ungraded",
+        ]),
+    ...(activity.passing_score === undefined
+      ? []
+      : [`pass at ${pointsText(activity.passing_score * 100)}%`]),
+  ].join(" · ");
 }
 
 function ActivityView({
@@ -719,60 +1060,103 @@ function ActivityView({
   onProgress,
 }: {
   readonly activity: ReaderActivity;
-  readonly lesson: ReturnType<typeof lessonsOf>[number];
+  readonly lesson: ReaderLesson;
   readonly course: ReaderStructure;
   readonly progress: LearnerProgress;
   readonly resolveAsset: AssetResolver;
   readonly onProgress: (state: LearnerProgress) => void;
 }) {
-  const [assessmentMessage, setAssessmentMessage] = useState<string>();
-  const selected = new Set(
-    progress.questionOrders[activityKey(lesson.id, activity.id)] ??
-      activity.questions.map((question) => question.id),
+  const [missing, setMissing] = useState<readonly string[]>([]);
+  const key = activityKey(lesson.id, activity.id);
+  const questionOrder = progress.questionOrders[key];
+  const parts = useMemo(
+    () =>
+      activityParts(
+        activity,
+        deliveredQuestions(
+          { ...progress, questionOrders: { [key]: questionOrder ?? [] } },
+          lesson.id,
+          activity,
+        ),
+      ),
+    // Only the order matters here; progress changes with every keystroke.
+    [activity, key, lesson.id, questionOrder],
   );
-  const questions = activity.questions.filter((question) =>
-    selected.has(question.id),
+  const numbers = new Map(
+    parts
+      .flatMap((part) => (part.type === "question" ? [part.question.id] : []))
+      .map((id, index) => [id, index + 1]),
   );
-  const complete =
-    progress.activities[activityKey(lesson.id, activity.id)] ?? false;
-  const prior = progress.assessments[activityKey(lesson.id, activity.id)];
+  const complete = progress.activities[key] ?? false;
+  const prior = progress.assessments[key];
+  const title = activity.title ?? activityNames[activity.type];
+  const submit = () => {
+    const result = submitAssessment(progress, course, lesson, activity);
+    onProgress(result.state);
+    if (result.outcome.status === "submitted") {
+      setMissing([]);
+      return;
+    }
+    setMissing(result.outcome.missing);
+    const first = [...result.outcome.missing].sort(
+      (a, b) => (numbers.get(a) ?? 0) - (numbers.get(b) ?? 0),
+    )[0]!;
+    document
+      .getElementById(`place-${questionKey(lesson.id, activity.id, first)}`)
+      ?.focus();
+  };
+  const open = missing.map((id) => numbers.get(id) ?? 0).sort((a, b) => a - b);
   return (
     <section
       className={`reader-activity${complete ? " complete" : ""}`}
       aria-labelledby={`activity-${lesson.id}-${activity.id}`}
+      id={`place-${key}`}
+      tabIndex={-1}
     >
       <div className="activity-heading">
         <div>
-          <p>
-            {activity.type} · {activity.evaluation ?? "automatic"}
-          </p>
-          <h3 id={`activity-${lesson.id}-${activity.id}`}>
-            {activity.title ?? "Learning activity"}
-          </h3>
+          <p>{activityLabel(activity)}</p>
+          <h2 id={`activity-${lesson.id}-${activity.id}`}>{title}</h2>
         </div>
-        {complete ? <Status tone="positive">Complete</Status> : null}
+        <div className="activity-tools">
+          {complete ? <Status tone="positive">Complete</Status> : null}
+          <BookmarkButton
+            marked={isBookmarked(progress, key)}
+            label={title}
+            onToggle={() => onProgress(toggleBookmark(progress, key))}
+          />
+        </div>
       </div>
-      <RichContent
-        source={activity.content}
-        lesson={lesson}
-        course={course}
-        resolveAsset={resolveAsset}
-      />
-      <div className="reader-question-list">
-        {questions.map((question) => (
+      {parts.map((part, index) =>
+        part.type === "question" ? (
           <QuestionView
-            key={question.id}
-            question={question}
+            key={part.question.id}
+            question={part.question}
+            number={numbers.get(part.question.id)!}
+            count={numbers.size}
             lesson={lesson}
             activity={activity}
             course={course}
             progress={progress}
             resolveAsset={resolveAsset}
-            assessment={activity.type === "assessment"}
             onProgress={onProgress}
           />
-        ))}
-      </div>
+        ) : part.type === "text" ? (
+          <RichContent
+            key={`text-${index}`}
+            source={part.source}
+            lesson={lesson}
+            course={course}
+            resolveAsset={resolveAsset}
+          />
+        ) : (
+          <p className="offline-limit" key={`missing-${index}`}>
+            A question belongs here from the question bank{" "}
+            <code>{part.bank}</code>, which is not part of this package. Theoria
+            can’t show it yet.
+          </p>
+        ),
+      )}
       {activity.type === "notes" ? (
         <Button
           disabled={complete}
@@ -782,60 +1166,69 @@ function ActivityView({
         >
           {complete ? "Notes completed" : "Mark notes complete"}
         </Button>
+      ) : activityEvaluation(activity) === "ungraded" ||
+        needsManualMark(lesson.completion, { activity: activity.id }) ? (
+        <Button
+          className="button-secondary"
+          disabled={progress.manualCompletions[key] === true}
+          onClick={() =>
+            onProgress(markActivityComplete(progress, lesson.id, activity))
+          }
+        >
+          {progress.manualCompletions[key]
+            ? "Marked complete"
+            : "Mark activity complete"}
+        </Button>
       ) : null}
       {activity.type === "assessment" ? (
         <>
-          <Button
-            onClick={() => {
-              const result = submitAssessment(progress, lesson.id, activity);
-              onProgress(result.state);
-              setAssessmentMessage(
-                result.outcome.status === "incomplete"
-                  ? `Complete required questions: ${result.outcome.missing.join(", ")}.`
-                  : `${result.outcome.assessment.pendingManual ? "Provisional automatic score" : "Submitted score"}: ${Math.round(result.outcome.assessment.score * 100)}%. ${
-                      result.outcome.assessment.pendingManual
-                        ? "Manual review pending."
-                        : result.outcome.assessment.passed === null
-                          ? "Submission complete."
-                          : result.outcome.assessment.passed
-                            ? "Passed."
-                            : "Not passed. Retry when ready."
-                    }`,
-              );
-            }}
-          >
-            Submit assessment
+          <Button onClick={submit}>
+            {prior ? "Submit again" : "Submit assessment"}
           </Button>
-          <p className="assessment-result" aria-live="polite">
-            {assessmentMessage ??
-              (prior
-                ? `Previous score: ${Math.round(prior.score * 100)}%. ${
-                    prior.pendingManual
-                      ? "Manual review pending."
-                      : prior.passed === false
-                        ? "Not passed."
-                        : prior.passed
-                          ? "Passed."
-                          : "Submitted."
-                  }`
-                : "")}
-          </p>
+          <div role="status">
+            {open.length ? (
+              <p className="assessment-result">
+                {`Still to answer: question ${open.join(", ")}.`}
+              </p>
+            ) : prior ? (
+              <p className="assessment-result">{assessmentText(prior)}</p>
+            ) : null}
+          </div>
         </>
       ) : null}
       {activity.type === "assignment" ? (
-        <AssignmentView
-          activity={activity}
-          lessonId={lesson.id}
-          progress={progress}
-          onProgress={onProgress}
-        />
+        <>
+          <AssignmentView
+            activity={activity}
+            lessonId={lesson.id}
+            progress={progress}
+            onProgress={onProgress}
+          />
+          <Rubric
+            rubricId={activity.rubric}
+            reviewKey={key}
+            review={currentReview(progress, key)}
+            onReview={
+              activity.rubric && progress.assignmentSubmissions[key]
+                ? (review) =>
+                    onProgress(
+                      saveReview(
+                        progress,
+                        course,
+                        lesson,
+                        activity,
+                        undefined,
+                        review,
+                      ),
+                    )
+                : undefined
+            }
+            lesson={lesson}
+            course={course}
+            resolveAsset={resolveAsset}
+          />
+        </>
       ) : null}
-      <Rubric
-        rubricId={activity.rubric}
-        lesson={lesson}
-        course={course}
-        resolveAsset={resolveAsset}
-      />
     </section>
   );
 }
@@ -851,20 +1244,13 @@ type ReaderStatus =
       readonly resolveAsset: AssetResolver;
     };
 
-const previewProgress = (
+const prepareCourse = (
   course: ReaderStructure,
-  sourceChecksum: string,
+  progress: LearnerProgress,
 ): LearnerProgress => {
-  let progress = compatibleProgress(
-    undefined,
-    asPackageId(`compiler-preview:${course.id}:${course.version}`),
-    sourceChecksum,
-    course,
-  );
-  for (const lesson of lessonsOf(course)) {
+  for (const lesson of lessonsOf(course))
     for (const activity of lesson.activities)
       progress = prepareActivity(progress, lesson.id, activity).state;
-  }
   return progress;
 };
 
@@ -888,8 +1274,17 @@ export function CompilerReaderPreview({
   useEffect(() => () => assets.revoke(), [assets]);
   useEffect(() => {
     if (!course) return;
-    const next = previewProgress(course, sourceChecksum);
-    setProgress(next);
+    setProgress(
+      prepareCourse(
+        course,
+        compatibleProgress(
+          undefined,
+          asPackageId(`compiler-preview:${course.id}:${course.version}`),
+          sourceChecksum,
+          course,
+        ),
+      ),
+    );
     setLessonId(lessonsOf(course)[0]?.id);
   }, [course, sourceChecksum]);
 
@@ -913,10 +1308,42 @@ export function CompilerReaderPreview({
       resolveAsset={assets.resolve}
       currentLessonId={lessonId}
       mode="preview"
-      onProgress={setProgress}
+      onProgress={(next) => setProgress(refreshAllCompletion(course, next))}
       onLessonChange={setLessonId}
     />
   );
+}
+
+function useStudyMode(): readonly [boolean, (on: boolean) => void] {
+  const [study, setStudy] = useState(false);
+  const change = useCallback((on: boolean) => {
+    setStudy(on);
+    // Full screen is a bonus: without it the page still shows only the lesson.
+    if (on)
+      void document.documentElement
+        .requestFullscreen?.()
+        .catch(() => undefined);
+    else if (document.fullscreenElement)
+      void document.exitFullscreen().catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!study) return;
+    document.documentElement.dataset.studyMode = "true";
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") change(false);
+    };
+    const screen = () => {
+      if (!document.fullscreenElement) setStudy(false);
+    };
+    addEventListener("keydown", escape);
+    document.addEventListener("fullscreenchange", screen);
+    return () => {
+      delete document.documentElement.dataset.studyMode;
+      removeEventListener("keydown", escape);
+      document.removeEventListener("fullscreenchange", screen);
+    };
+  }, [change, study]);
+  return [study, change];
 }
 
 function ReaderCoursePresentation({
@@ -937,11 +1364,19 @@ function ReaderCoursePresentation({
   readonly onLessonChange: (lessonId: string) => void;
 }) {
   const [outlineOpen, setOutlineOpen] = useState(false);
-  const lessons = lessonsOf(course);
+  const [study, setStudy] = useStudyMode();
+  const root = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const lessons = useMemo(() => lessonsOf(course), [course]);
   const current =
     lessons.find((lesson) => lesson.id === currentLessonId) ?? lessons[0]!;
-  const index = lessons.findIndex((lesson) => lesson.id === current.id);
+  const index = lessons.indexOf(current);
   const percentage = coursePercent(course, progress);
+  // Where to go once the lesson is on the page. Undefined while nobody asked to go anywhere.
+  const [destination, setDestination] = useState<{
+    readonly lessonId: string;
+    readonly activityId?: string | undefined;
+  }>();
 
   useEffect(() => {
     let next = progress;
@@ -950,20 +1385,53 @@ function ReaderCoursePresentation({
     if (next !== progress) onProgress(next);
   }, [current, onProgress, progress]);
 
-  const lessonLink = (lesson: ReturnType<typeof lessonsOf>[number]) =>
-    mode === "reader" ? (
-      <Link
-        key={lesson.id}
-        href={`/read/${encodeURIComponent(progress.packageId)}/${encodeURIComponent(lesson.id)}`}
-        aria-current={lesson.id === current.id ? "page" : undefined}
-        className={progress.lessons[lesson.id] ? "complete" : ""}
-        onClick={(event) => {
-          if (typeof navigator !== "undefined" && !navigator.onLine) {
-            event.preventDefault();
-            onLessonChange(lesson.id);
-          }
-        }}
-      >
+  // The outline of a long course opens at the current lesson.
+  useEffect(() => {
+    const nav = root.current?.querySelector<HTMLElement>(".reader-course-nav");
+    const link = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !link || nav.scrollHeight <= nav.clientHeight) return;
+    const place = link.getBoundingClientRect();
+    const box = nav.getBoundingClientRect();
+    if (place.top < box.top || place.bottom > box.bottom)
+      nav.scrollTop += place.top - box.top - box.height / 3;
+  }, [current.id]);
+
+  const open = useCallback(
+    (lessonId: string, activityId?: string) => {
+      setOutlineOpen(false);
+      setDestination({ lessonId, activityId });
+      if (lessonId !== current.id) onLessonChange(lessonId);
+    },
+    [current.id, onLessonChange],
+  );
+
+  useEffect(() => {
+    if (!destination || destination.lessonId !== current.id) return;
+    const activity =
+      destination.activityId &&
+      document.getElementById(
+        `place-${activityKey(current.id, destination.activityId)}`,
+      );
+    const target = activity || heading.current;
+    if (!activity) {
+      if (mode === "reader") scrollTo({ top: 0, behavior: "instant" });
+      else target?.scrollIntoView({ block: "start", behavior: "instant" });
+      target?.focus({ preventScroll: true });
+    } else activity.focus();
+    setDestination(undefined);
+  }, [current.id, destination, mode]);
+
+  /** Lets the browser handle "open in a new tab" and handles a plain click here. */
+  const followLesson = (event: MouseEvent, lessonId: string) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    event.preventDefault();
+    open(lessonId);
+  };
+
+  const lessonLink = (lesson: ReaderLesson) => {
+    const content = (
+      <>
         <span aria-hidden="true">
           {progress.lessons[lesson.id]
             ? "✓"
@@ -971,149 +1439,187 @@ function ReaderCoursePresentation({
               ? "→"
               : "·"}
         </span>
-        {lesson.title}
-      </Link>
+        <span>
+          {lesson.title}
+          {progress.lessons[lesson.id] ? (
+            <span className="sr-only"> (complete)</span>
+          ) : null}
+        </span>
+      </>
+    );
+    const shared = {
+      "aria-current": lesson.id === current.id ? ("page" as const) : undefined,
+      className: progress.lessons[lesson.id] ? "complete" : "",
+    };
+    return mode === "reader" ? (
+      <a
+        key={lesson.id}
+        {...shared}
+        href={lessonAddress(progress.packageId, lesson.id)}
+        onClick={(event) => followLesson(event, lesson.id)}
+      >
+        {content}
+      </a>
     ) : (
       <button
         key={lesson.id}
+        {...shared}
         type="button"
-        aria-current={lesson.id === current.id ? "page" : undefined}
-        className={progress.lessons[lesson.id] ? "complete" : ""}
-        onClick={() => {
-          setOutlineOpen(false);
-          onLessonChange(lesson.id);
-        }}
+        onClick={() => open(lesson.id)}
       >
-        <span aria-hidden="true">
-          {progress.lessons[lesson.id]
-            ? "✓"
-            : lesson.id === current.id
-              ? "→"
-              : "·"}
-        </span>
-        {lesson.title}
+        {content}
       </button>
     );
+  };
 
   const lessonAction = (
-    lesson: ReturnType<typeof lessonsOf>[number],
+    lesson: ReaderLesson,
     direction: "previous" | "next",
-  ) =>
-    mode === "reader" ? (
-      <Link
-        className={`button${direction === "previous" ? " button-secondary" : ""}`}
-        href={`/read/${encodeURIComponent(progress.packageId)}/${encodeURIComponent(lesson.id)}`}
-        onClick={(event) => {
-          if (typeof navigator !== "undefined" && !navigator.onLine) {
-            event.preventDefault();
-            onLessonChange(lesson.id);
-          }
-        }}
-      >
+  ) => {
+    const className = direction === "previous" ? "button-secondary" : "";
+    const content = (
+      <>
         {direction === "previous" ? "← " : ""}
         {lesson.title}
         {direction === "next" ? " →" : ""}
-      </Link>
+      </>
+    );
+    return mode === "reader" ? (
+      <a
+        className={`button ${className}`.trim()}
+        href={lessonAddress(progress.packageId, lesson.id)}
+        rel={direction === "previous" ? "prev" : "next"}
+        onClick={(event) => followLesson(event, lesson.id)}
+      >
+        {content}
+      </a>
     ) : (
-      <Button
-        className={direction === "previous" ? "button-secondary" : undefined}
-        onClick={() => onLessonChange(lesson.id)}
-      >
-        {direction === "previous" ? "← " : ""}
-        {lesson.title}
-        {direction === "next" ? " →" : ""}
+      <Button className={className} onClick={() => open(lesson.id)}>
+        {content}
       </Button>
     );
+  };
 
   return (
-    <div className="active-reader" data-reader-context={mode}>
-      <aside className="reader-course-nav">
-        <div className="reader-package-title">
-          <p>
-            {course.kind} · MCF {course.mcf}
-          </p>
-          <h1>{course.title}</h1>
-          <div
-            className="reader-progress-bar"
-            aria-label={`${percentage}% complete`}
-          >
-            <i style={{ width: `${percentage}%` }} />
+    <LessonLinkContext.Provider value={open}>
+      <div className="active-reader" data-reader-context={mode} ref={root}>
+        <aside className="reader-course-nav">
+          <div className="reader-package-title">
+            <p>
+              {course.kind} · MCF {course.mcf}
+            </p>
+            <h1>{course.title}</h1>
+            <progress
+              className="reader-progress-bar"
+              max={100}
+              value={percentage}
+              aria-label="Course progress"
+            />
+            <div className="reader-package-status">
+              <strong>{percentage}% complete</strong>
+              {mode === "reader" ? (
+                <>
+                  <SyncStatus
+                    category="progress"
+                    stableId={progress.packageId}
+                  />
+                  <Link className="reader-exit-link" href="/library">
+                    Exit reader
+                  </Link>
+                </>
+              ) : null}
+            </div>
           </div>
-          <strong>{percentage}% complete</strong>
-          {mode === "reader" ? (
-            <>
-              <SyncStatus category="progress" stableId={progress.packageId} />
-              <Link className="reader-exit-link" href="/library">
-                Exit reader
-              </Link>
-            </>
-          ) : null}
-        </div>
-        <button
-          className="reader-outline-toggle"
-          type="button"
-          aria-expanded={outlineOpen}
-          aria-controls="reader-package-contents"
-          onClick={() => setOutlineOpen((value) => !value)}
-        >
-          Course outline
-          <span aria-hidden="true">{outlineOpen ? "−" : "+"}</span>
-        </button>
-        <nav
-          id="reader-package-contents"
-          className={`reader-outline-nav${outlineOpen ? " open" : ""}`}
-          aria-label="Package contents"
-        >
-          {course.chapters.map((chapter) => (
-            <section key={chapter.id}>
-              <h2>{chapter.title}</h2>
-              {chapter.lessons.map(lessonLink)}
-            </section>
+          <button
+            className="reader-outline-toggle"
+            type="button"
+            aria-expanded={outlineOpen}
+            aria-controls="reader-package-contents"
+            onClick={() => setOutlineOpen((value) => !value)}
+          >
+            Course outline
+            <span aria-hidden="true">{outlineOpen ? "−" : "+"}</span>
+          </button>
+          <div
+            id="reader-package-contents"
+            className={`reader-outline-nav${outlineOpen ? " open" : ""}`}
+          >
+            <CourseSearch course={course} onOpen={open} />
+            <BookmarkList course={course} progress={progress} onOpen={open} />
+            <nav aria-label="Package contents">
+              {course.chapters.map((chapter) => (
+                <section key={chapter.id}>
+                  <h2>{chapter.title}</h2>
+                  {chapter.lessons.map(lessonLink)}
+                </section>
+              ))}
+            </nav>
+          </div>
+        </aside>
+        <article className="reader-lesson" id="lesson">
+          <header>
+            <div className="lesson-tools">
+              <p className="chapter-label">
+                Lesson {index + 1} of {lessons.length}
+              </p>
+              <BookmarkButton
+                marked={isBookmarked(progress, current.id)}
+                label={current.title}
+                onToggle={() =>
+                  onProgress(toggleBookmark(progress, current.id))
+                }
+              />
+              <button
+                type="button"
+                className="study-button"
+                aria-pressed={study}
+                onClick={() => setStudy(!study)}
+              >
+                {study ? "Leave study mode" : "Study mode"}
+              </button>
+            </div>
+            <h1 ref={heading} tabIndex={-1}>
+              {current.title}
+            </h1>
+            {current.description ? <p>{current.description}</p> : null}
+            {progress.lessons[current.id] ? (
+              <Status tone="positive">Lesson complete</Status>
+            ) : null}
+          </header>
+          {current.activities.map((activity) => (
+            <ActivityView
+              key={`${current.id}:${activity.id}`}
+              activity={activity}
+              lesson={current}
+              course={course}
+              progress={progress}
+              resolveAsset={resolveAsset}
+              onProgress={onProgress}
+            />
           ))}
-        </nav>
-      </aside>
-      <article className="reader-lesson" id="lesson">
-        <header>
-          <p className="chapter-label">
-            Lesson {index + 1} of {lessons.length}
-          </p>
-          <h1>{current.title}</h1>
-          {current.description ? <p>{current.description}</p> : null}
-          {progress.lessons[current.id] ? (
-            <Status tone="positive">Lesson complete</Status>
-          ) : null}
-        </header>
-        {current.activities.map((activity) => (
-          <ActivityView
-            key={activity.id}
-            activity={activity}
-            lesson={current}
-            course={course}
-            progress={progress}
-            resolveAsset={resolveAsset}
-            onProgress={onProgress}
-          />
-        ))}
-        <nav className="reader-lesson-nav" aria-label="Lesson navigation">
-          {lessons[index - 1] ? (
-            lessonAction(lessons[index - 1]!, "previous")
-          ) : (
-            <span />
-          )}
-          {lessons[index + 1] ? (
-            lessonAction(lessons[index + 1]!, "next")
-          ) : mode === "reader" ? (
-            <Link className="button" href="/library">
-              Return to library
-            </Link>
-          ) : (
-            <span className="preview-complete">End of preview</span>
-          )}
-        </nav>
-      </article>
-    </div>
+          <nav className="reader-lesson-nav" aria-label="Lesson navigation">
+            {lessons[index - 1] ? (
+              lessonAction(lessons[index - 1]!, "previous")
+            ) : (
+              <span />
+            )}
+            {lessons[index + 1] ? (
+              lessonAction(lessons[index + 1]!, "next")
+            ) : mode === "reader" ? (
+              <Link className="button" href="/library">
+                Return to library
+              </Link>
+            ) : (
+              <span className="preview-complete">End of preview</span>
+            )}
+          </nav>
+        </article>
+      </div>
+    </LessonLinkContext.Provider>
   );
 }
+
+class ReaderProblem extends Error {}
 
 export function ReaderExperience({
   packageId,
@@ -1124,47 +1630,56 @@ export function ReaderExperience({
   readonly lessonId?: string;
   readonly mode?: "reader" | "preview";
 }) {
-  const router = useRouter();
-  const engine = useMemo(() => new WorkerMcfEngine(), []);
   const [status, setStatus] = useState<ReaderStatus>({ state: "loading" });
-  const [offlineLessonId, setOfflineLessonId] = useState<string>();
-  const [previewLessonId, setPreviewLessonId] = useState<string>();
+  const [currentLessonId, setCurrentLessonId] = useState<string>();
+  const [unsaved, setUnsaved] = useState<string>();
+  const initialLesson = useRef(lessonId);
+  const saver = useMemo(
+    () =>
+      createSaver<LearnerProgress>(
+        (value) =>
+          store
+            ? store.progress.put(value)
+            : Promise.reject(new Error("Storage is unavailable.")),
+        (problem) =>
+          setUnsaved(
+            problem === undefined
+              ? undefined
+              : problem instanceof DOMException &&
+                  problem.name === "QuotaExceededError"
+                ? "This browser has no space left for this site."
+                : "This browser refused to store them.",
+          ),
+      ),
+    [],
+  );
 
   useEffect(() => {
     let active = true;
     let revoke = () => {};
+    const engine = new WorkerMcfEngine();
     setStatus({ state: "loading" });
     const load = async () => {
-      if (!store) {
-        setStatus({
-          state: "error",
-          message: "IndexedDB is unavailable or blocked in this browser.",
-        });
-        return;
-      }
+      if (!store)
+        throw new ReaderProblem(
+          "IndexedDB is unavailable or blocked in this browser.",
+        );
       const id = asPackageId(packageId);
       const entry = await store.library.get(id);
-      if (!entry) {
-        setStatus({
-          state: "error",
-          message: "This package is not in the local library.",
-        });
-        return;
-      }
-      const source = await store.resolveLibrarySource(entry);
-      const worker = await engine.initialize();
-      if (worker.status !== "ready") {
-        setStatus({
-          state: "error",
-          message:
-            worker.status === "unsupported" || worker.status === "fatal"
-              ? worker.status === "unsupported"
-                ? worker.reason
-                : worker.message
+      if (!entry)
+        throw new ReaderProblem("This package is not in the local library.");
+      const [source, worker] = await Promise.all([
+        store.resolveLibrarySource(entry),
+        engine.initialize(),
+      ]);
+      if (worker.status !== "ready")
+        throw new ReaderProblem(
+          worker.status === "unsupported"
+            ? worker.reason
+            : worker.status === "fatal"
+              ? worker.message
               : "The reader worker could not start.",
-        });
-        return;
-      }
+        );
       const result = await engine.execute({
         type: "request",
         requestId: crypto.randomUUID(),
@@ -1176,66 +1691,49 @@ export function ReaderExperience({
         },
       });
       if (!active) return;
-      if (result.status !== "ok") {
-        setStatus({
-          state: "error",
-          message:
-            result.status === "error"
-              ? result.diagnostics.map((item) => item.message).join(" ")
-              : result.status === "unsupported"
-                ? result.reason
-                : "Opening the package was cancelled.",
-        });
-        return;
-      }
+      if (result.status !== "ok")
+        throw new ReaderProblem(
+          result.status === "error"
+            ? result.diagnostics.map((item) => item.message).join(" ")
+            : result.status === "unsupported"
+              ? result.reason
+              : "Opening the package was cancelled.",
+        );
+      // The whole course is in memory now; the worker's copy can go.
+      engine.dispose();
       const course = toReaderStructure(result.readerPackage);
-      if (!course) {
-        setStatus({
-          state: "error",
-          message: `${result.readerPackage.kind} packages are not learner-renderable.`,
-        });
-        return;
-      }
+      if (!course)
+        throw new ReaderProblem(
+          `${result.readerPackage.kind} packages are not learner-renderable.`,
+        );
       const assets = createAssets(result.sourceFiles);
       revoke = assets.revoke;
-      let progress = compatibleProgress(
-        await store.progress.get(id),
-        id,
-        result.summary.sourceChecksum,
+      const saved = prepareCourse(
         course,
+        compatibleProgress(
+          await store.progress.get(id),
+          id,
+          result.summary.sourceChecksum,
+          course,
+        ),
       );
-      for (const lesson of lessonsOf(course)) {
-        for (const activity of lesson.activities) {
-          progress = prepareActivity(progress, lesson.id, activity).state;
-        }
-      }
       const available = lessonsOf(course);
+      const has = (wanted: string | undefined) =>
+        available.find((lesson) => lesson.id === wanted)?.id;
       const requested =
-        available.find((lesson) => lesson.id === lessonId)?.id ??
-        available.find((lesson) => lesson.id === progress.currentLessonId)
-          ?.id ??
+        has(initialLesson.current) ??
+        has(saved.currentLessonId) ??
         available[0]?.id;
-      if (!requested) {
-        setStatus({
-          state: "error",
-          message: "This package contains no readable lessons.",
-        });
-        return;
-      }
-      progress = refreshAllCompletion(course, {
-        ...progress,
+      if (!requested)
+        throw new ReaderProblem("This package contains no readable lessons.");
+      const openedAt = new Date().toISOString();
+      const progress = refreshAllCompletion(course, {
+        ...saved,
         currentLessonId: requested,
-        lastOpenedAt: new Date().toISOString(),
+        lastOpenedAt: openedAt,
       });
-      if (mode === "reader")
-        await Promise.all([
-          store.progress.put(progress),
-          store.library.put({
-            ...entry,
-            lastOpenedAt: new Date().toISOString(),
-          }),
-        ]);
       if (!active) return;
+      setCurrentLessonId(requested);
       setStatus({
         state: "ready",
         entry,
@@ -1243,19 +1741,23 @@ export function ReaderExperience({
         progress,
         resolveAsset: assets.resolve,
       });
-      if (!lessonId && mode === "reader")
-        router.replace(
-          `/read/${encodeURIComponent(packageId)}/${encodeURIComponent(requested)}`,
-        );
+      if (mode !== "reader") return;
+      // A full disk must not keep a course from opening.
+      saver.save(progress);
+      store.library
+        .put({ ...entry, lastOpenedAt: openedAt })
+        .catch(() => undefined);
+      if (initialLesson.current !== requested)
+        openLessonAddress(lessonAddress(packageId, requested), true);
     };
-    void load().catch((reason) => {
+    void load().catch((reason: unknown) => {
       if (active)
         setStatus({
           state: "error",
           message:
-            reason instanceof Error
-              ? `Reader data could not be opened: ${reason.message}`
-              : "Reader data could not be opened.",
+            reason instanceof ReaderProblem
+              ? reason.message
+              : `Reader data could not be opened${reason instanceof Error ? `: ${reason.message}` : "."}`,
         });
     });
     return () => {
@@ -1263,35 +1765,109 @@ export function ReaderExperience({
       revoke();
       engine.dispose();
     };
-  }, [engine, mode, packageId, router]);
+  }, [mode, packageId, saver]);
+
+  const course = status.state === "ready" ? status.course : undefined;
 
   const commit = useCallback(
     (next: LearnerProgress) => {
-      if (status.state !== "ready" || !store) return;
-      const complete = refreshAllCompletion(status.course, next);
-      setStatus({ ...status, progress: complete });
-      if (mode === "reader") void store.progress.put(complete);
+      if (!course) return;
+      const complete = refreshAllCompletion(course, next);
+      setStatus((value) =>
+        value.state === "ready" ? { ...value, progress: complete } : value,
+      );
+      if (mode === "reader") saver.save(complete);
     },
-    [mode, status],
+    [course, mode, saver],
   );
 
-  const offlineCourse = status.state === "ready" ? status.course : undefined;
+  // Another tab, or another device through sync, can store newer answers while this page is open.
+  const latest = useRef<LearnerProgress>(undefined);
+  useEffect(() => {
+    latest.current = status.state === "ready" ? status.progress : undefined;
+  }, [status]);
+  useEffect(() => {
+    if (!course || mode !== "reader" || !store) return;
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || !saver.settled) return;
+      const stored = await store.progress.get(asPackageId(packageId));
+      const shown = latest.current;
+      if (
+        !stored ||
+        !shown ||
+        !saver.settled ||
+        stored.contentId !== shown.contentId ||
+        stored.revision <= shown.revision
+      )
+        return;
+      const progress = refreshAllCompletion(
+        course,
+        prepareCourse(course, stored),
+      );
+      setStatus((value) =>
+        value.state === "ready" ? { ...value, progress } : value,
+      );
+    };
+    const run = () => void refresh().catch(() => undefined);
+    document.addEventListener("visibilitychange", run);
+    addEventListener("focus", run);
+    addEventListener("theoria-sync-change", run);
+    return () => {
+      document.removeEventListener("visibilitychange", run);
+      removeEventListener("focus", run);
+      removeEventListener("theoria-sync-change", run);
+    };
+  }, [course, mode, packageId, saver]);
+
+  useEffect(() => {
+    if (mode !== "reader") return;
+    const back = () => {
+      const lesson = lessonFromAddress(packageId);
+      if (lesson) setCurrentLessonId(lesson);
+    };
+    addEventListener("popstate", back);
+    return () => removeEventListener("popstate", back);
+  }, [mode, packageId]);
+
+  const lessonTitle =
+    course &&
+    lessonsOf(course).find((lesson) => lesson.id === currentLessonId)?.title;
+  useEffect(() => {
+    if (mode === "reader" && course && lessonTitle)
+      document.title = `${lessonTitle} · ${course.title} · Theoria`;
+  }, [course, lessonTitle, mode]);
+
+  const changeLesson = useCallback(
+    (next: string) => {
+      setCurrentLessonId(next);
+      if (mode !== "reader") return;
+      openLessonAddress(lessonAddress(packageId, next));
+      const progress = latest.current;
+      if (progress && progress.currentLessonId !== next)
+        commit({
+          ...progress,
+          currentLessonId: next,
+          lastOpenedAt: new Date().toISOString(),
+        });
+    },
+    [commit, mode, packageId],
+  );
+
   useEffect(() => {
     if (
-      !offlineCourse ||
+      !course ||
       mode === "preview" ||
       !("serviceWorker" in navigator) ||
       process.env.NODE_ENV !== "production"
     )
       return;
-    const urls = lessonsOf(offlineCourse).map(
-      (lesson) =>
-        `/read/${encodeURIComponent(packageId)}/${encodeURIComponent(lesson.id)}`,
+    const urls = lessonsOf(course).map((lesson) =>
+      lessonAddress(packageId, lesson.id),
     );
     void navigator.serviceWorker.ready.then((registration) => {
       registration.active?.postMessage({ type: "CACHE_URLS", urls });
     });
-  }, [mode, offlineCourse, packageId]);
+  }, [course, mode, packageId]);
 
   if (status.state === "loading") {
     return (
@@ -1320,45 +1896,35 @@ export function ReaderExperience({
     );
   }
   return (
-    <ReaderCoursePresentation
-      course={status.course}
-      progress={status.progress}
-      resolveAsset={status.resolveAsset}
-      currentLessonId={
-        mode === "preview"
-          ? (previewLessonId ??
-            lessonId ??
-            status.progress.currentLessonId ??
-            lessonsOf(status.course)[0]!.id)
-          : (offlineLessonId ??
-            lessonId ??
-            status.progress.currentLessonId ??
-            lessonsOf(status.course)[0]!.id)
-      }
-      mode={mode}
-      onProgress={commit}
-      onLessonChange={(nextLessonId) => {
-        if (mode === "preview") setPreviewLessonId(nextLessonId);
-        else {
-          if (
-            status.state === "ready" &&
-            status.progress.currentLessonId !== nextLessonId
-          )
-            commit({
-              ...status.progress,
-              currentLessonId: nextLessonId,
-              lastOpenedAt: new Date().toISOString(),
-            });
-          const href = `/read/${encodeURIComponent(packageId)}/${encodeURIComponent(nextLessonId)}`;
-          if (typeof navigator !== "undefined" && !navigator.onLine) {
-            setOfflineLessonId(nextLessonId);
-            window.history.pushState({}, "", href);
-          } else {
-            setOfflineLessonId(undefined);
-            router.push(href);
-          }
-        }
-      }}
-    />
+    <>
+      {unsaved ? (
+        <div className="reader-unsaved" role="alert">
+          <p>
+            <strong>Your latest answers are not saved.</strong> {unsaved} Keep
+            this page open, free some space, then try again.
+          </p>
+          <Button onClick={saver.retry}>Try again</Button>
+          <Button
+            className="button-secondary"
+            onClick={() =>
+              downloadLearnerBackup([
+                { title: status.entry.title, progress: status.progress },
+              ])
+            }
+          >
+            Download my answers
+          </Button>
+        </div>
+      ) : null}
+      <ReaderCoursePresentation
+        course={status.course}
+        progress={status.progress}
+        resolveAsset={status.resolveAsset}
+        currentLessonId={currentLessonId ?? lessonsOf(status.course)[0]!.id}
+        mode={mode}
+        onProgress={commit}
+        onLessonChange={changeLesson}
+      />
+    </>
   );
 }

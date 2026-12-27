@@ -174,7 +174,12 @@ class FakeSupabase {
     if (name === "soft_delete_package") {
       this.softDeletedPackageId = args.requested_package_id;
       return {
-        data: [{ package_id: args.requested_package_id, deleted_at: "2026-08-10T00:00:00.000Z" }],
+        data: [
+          {
+            package_id: args.requested_package_id,
+            deleted_at: "2026-08-10T00:00:00.000Z",
+          },
+        ],
         error: null,
       };
     }

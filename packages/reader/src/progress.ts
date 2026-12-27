@@ -173,6 +173,10 @@ export function carryProgress(
       previous.assignmentSubmissions,
       (key) => activities.get(key)?.type === "assignment",
     ),
+    assignmentDrafts: only(
+      previous.assignmentDrafts,
+      (key) => activities.get(key)?.type === "assignment",
+    ),
     reviews: only(
       previous.reviews,
       (key) => activities.has(key) || questions.has(key),
@@ -514,7 +518,8 @@ function withReviews(
   let pendingManual = false;
   let selfReviewed = false;
   for (const question of deliveredQuestions(state, lesson.id, activity)) {
-    if (!isManual(question)) continue;
+    // Without points it changes no score, so nothing waits for it.
+    if (!isManual(question) || question.points === 0) continue;
     const points = reviewPoints(
       course,
       lesson,
@@ -778,6 +783,22 @@ export function submissionProblem(
     (modes.includes("url") && response.url?.trim()) ||
     (modes.includes("file") && files.length);
   return given ? undefined : "Add your response before submitting.";
+}
+
+/** Keeps assignment text while it is written, so that leaving the lesson doesn't lose it. */
+export function draftAssignment(
+  state: LearnerProgress,
+  lessonId: string,
+  activity: ReaderActivity,
+  draft: { readonly text: string; readonly url: string },
+): LearnerProgress {
+  return changed(state, {
+    assignmentDrafts: {
+      ...state.assignmentDrafts,
+      [activityKey(lessonId, activity.id)]: { ...draft, updatedAt: now() },
+    },
+    currentLessonId: lessonId,
+  });
 }
 
 export function submitAssignment(
