@@ -58,19 +58,10 @@ func (q *Question) Manual() bool {
 	return q.Evaluation == "manual" || (q.Evaluation == "" && q.Type == "essay")
 }
 
-// Scored reports whether the question counts towards a score without a person: by its answer, or by being complete.
+// Scored reports whether an automatic verdict counts towards a score.
 func (q *Question) Scored() bool {
-	switch q.Evaluation {
-	case "automatic", "completion":
-		return true
-	case "manual", "ungraded":
-		return false
-	}
-	return q.Type != "essay" && q.Type != "open_response"
+	return q.Type != "essay" && q.Type != "open_response" && (q.Evaluation == "" || q.Evaluation == "automatic")
 }
-
-// Objective reports whether an answer is right or wrong.
-func (q *Question) Objective() bool { return q.Scored() && q.Evaluation != "completion" }
 
 // Submission says what an assignment accepts.
 type Submission struct {
@@ -104,6 +95,32 @@ func (a *Activity) Question(id string) *Question {
 		}
 	}
 	return nil
+}
+
+// Mode is how the activity is evaluated: as declared, or as section 13.1 of the format derives it.
+func (a *Activity) Mode() string {
+	if a.Evaluation != "" {
+		return a.Evaluation
+	}
+	switch a.Type {
+	case "notes":
+		return "ungraded"
+	case "assignment":
+		return "manual"
+	}
+	mode := "automatic"
+	for _, q := range a.Questions {
+		if !q.Required {
+			continue
+		}
+		if q.Manual() {
+			return "manual"
+		}
+		if q.Evaluation == "completion" {
+			mode = "completion"
+		}
+	}
+	return mode
 }
 
 // Rule is a completion expression or, when Requirement is set, one condition.

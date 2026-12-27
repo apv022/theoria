@@ -12,19 +12,41 @@ import (
 // answer key in a new version of a course corrects old answers too.
 type Answer struct {
 	Response json.RawMessage `json:"r"`
-	// Checked is set once the learner asked for the verdict; Attempts counts how often.
+	// Checked is set while the learner has seen the verdict on this very answer; Attempts counts how often they asked.
 	Checked  bool `json:"c,omitempty"`
 	Attempts int  `json:"n,omitempty"`
+	// Done is set once an answer was good enough. Trying something else afterwards doesn't undo it.
+	Done bool `json:"d,omitempty"`
+	// Changed is when the answer last changed, in unix ms. A review of an older answer no longer counts.
+	Changed int64 `json:"t,omitempty"`
+}
+
+// Check judges an answer the learner asked about and counts the attempt.
+func (x Answer) Check(a *Activity, q *Question, eval Evaluate) (Answer, Verdict) {
+	v := eval(q.Raw, x.Response)
+	if !v.Complete {
+		return x, v
+	}
+	x.Checked = true
+	x.Attempts++
+	x.Done = x.Done || q.enough(a, v)
+	return x, v
+}
+
+// enough reports whether a verdict completes the question: practice wants the right answer, other work any answer.
+func (q *Question) enough(a *Activity, v Verdict) bool {
+	if a.Type == "practice" && q.Scored() {
+		return v.Correct != nil && *v.Correct
+	}
+	return v.Complete
 }
 
 // Assessment is a submitted assessment: what was earned automatically, out of what, at that moment.
 type Assessment struct {
 	Earned   float64 `json:"e"`
 	Possible float64 `json:"p"`
-	// Manual is set when a required answer has to be judged by a person.
-	Manual   bool  `json:"m,omitempty"`
-	Attempts int   `json:"n"`
-	At       int64 `json:"at"`
+	Attempts int     `json:"n"`
+	At       int64   `json:"at"`
 }
 
 // File is a file handed in with an assignment. The bytes are a Sol blob.
@@ -262,7 +284,7 @@ func Derive(seed string, c *Course, r *Records, eval Evaluate) *State {
 			all = all && done
 		}
 		if l.Completion != nil {
-			all = met(l, r, s, eval, l.Completion, 1)
+			all = met(seed, l, r, s, eval, l.Completion, 1)
 		}
 		s.Lessons[l.ID] = all
 		if all {
@@ -277,15 +299,14 @@ func question(key string, a *Activity, q *Question, r *Records, eval Evaluate) (
 	if !ok || !q.Usable(ans.Response) {
 		return QuestionState{}, false
 	}
-	v := QuestionState{Response: ans.Response, Attempted: true, Checked: ans.Checked, Attempts: ans.Attempts}
-	_, submitted := r.Assessments[key[:strings.LastIndexByte(key, ':')]]
-	if !ans.Checked && !submitted {
-		return v, true
-	}
-	got := eval(q.Raw, ans.Response)
-	v.Correct, v.Earned, v.Complete = got.Correct, got.Earned, got.Complete
-	if a.Type == "practice" && q.Objective() {
-		v.Complete = got.Correct != nil && *got.Correct
+	v := QuestionState{Response: ans.Response, Attempted: true, Checked: ans.Checked, Attempts: ans.Attempts, Complete: ans.Done}
+	if ans.Checked {
+		got := eval(q.Raw, ans.Response)
+		v.Correct = got.Correct
+		if q.Scored() {
+			v.Earned = got.Earned
+		}
+		v.Complete = v.Complete || q.enough(a, got)
 	}
 	return v, true
 }
@@ -304,10 +325,7 @@ func Submit(seed string, l *Lesson, a *Activity, r *Records, eval Evaluate, now 
 			missing = append(missing, q.ID)
 			continue
 		}
-		if q.Manual() && q.Required {
-			out.Manual = true
-		}
-		if q.Scored() && q.Points > 0 && (q.Required || v.Complete) {
+		if v.Complete && q.Scored() && q.Points > 0 {
 			out.Possible += q.Points
 			if v.Earned != nil {
 				out.Earned += *v.Earned
@@ -347,40 +365,47 @@ func (c *Course) Fraction(l *Lesson, rubric string, points float64, v Review) (g
 	return math.Min(math.Max(*v.Points, 0), points), points, true
 }
 
+// Review returns the learner's review of an answer or an assignment, unless what it is about changed since.
+func (r *Records) Review(key string) (Review, bool) {
+	v, ok := r.Reviews[key]
+	return v, ok && v.At >= r.Answers[key].Changed && v.At >= r.Handins[key].At
+}
+
 func assessment(seed string, c *Course, l *Lesson, a *Activity, r *Records) (AssessmentState, bool) {
 	key := Key(l.ID, a.ID)
 	sub, ok := r.Assessments[key]
 	if !ok || a.Type != "assessment" {
 		return AssessmentState{}, false
 	}
-	v := AssessmentState{Submitted: true, PendingManual: sub.Manual, Attempts: sub.Attempts, SubmittedAt: time.UnixMilli(sub.At).UTC().Format(time.RFC3339Nano)}
+	v := AssessmentState{Submitted: true, Attempts: sub.Attempts, SubmittedAt: time.UnixMilli(sub.At).UTC().Format(time.RFC3339Nano)}
 	earned, possible := sub.Earned, sub.Possible
-	if sub.Manual {
-		all := true
-		e, p := earned, possible
-		for _, q := range Order(seed, l, a) {
-			if !q.Manual() {
-				continue
-			}
-			got, of, ok := c.Fraction(l, q.Rubric, q.Points, r.Reviews[Key(key, q.ID)])
-			if !ok {
-				all = all && !q.Required
-				continue
-			}
-			if of > 0 {
-				e += got / of * q.Points
-				p += q.Points
-			}
+	for _, q := range Order(seed, l, a) {
+		if !q.Manual() {
+			continue
 		}
-		if all {
-			earned, possible, v.PendingManual, v.SelfReviewed = e, p, false, true
+		rv, ok := r.Review(Key(key, q.ID))
+		var got, of float64
+		if ok {
+			got, of, ok = c.Fraction(l, q.Rubric, q.Points, rv)
 		}
+		if !ok {
+			v.PendingManual = v.PendingManual || q.Required
+			continue
+		}
+		v.SelfReviewed = true
+		if of > 0 {
+			earned += got / of * q.Points
+			possible += q.Points
+		}
+	}
+	if v.PendingManual {
+		earned, possible, v.SelfReviewed = sub.Earned, sub.Possible, false
 	}
 	v.Possible = possible
 	if possible > 0 {
 		v.Score = earned / possible
 	}
-	if a.PassingScore != nil && !v.PendingManual {
+	if a.PassingScore != nil && !v.PendingManual && possible > 0 {
 		pass := v.Score >= *a.PassingScore
 		v.Passed = &pass
 	}
@@ -396,128 +421,163 @@ func activityDone(seed string, l *Lesson, a *Activity, r *Records, s *State, eva
 		_, ok := r.Handins[key]
 		return ok
 	case "assessment":
+		// With nothing to earn there is nothing to pass.
 		v, ok := s.Assessments[key]
-		return ok && (a.PassingScore == nil || (v.Passed != nil && *v.Passed))
+		return ok && (a.PassingScore == nil || v.Passed != nil && *v.Passed || !v.PendingManual && v.Possible == 0)
 	}
-	if a.Evaluation == "ungraded" && r.Done[key] {
+	mode := a.Mode()
+	if mode == "ungraded" && r.Done[key] {
 		return true
 	}
+	required := false
 	for _, q := range Order(seed, l, a) {
 		if !q.Required {
 			continue
 		}
+		required = true
 		v, ok := s.Questions[Key(key, q.ID)]
 		if !ok {
 			return false
 		}
-		switch a.Evaluation {
-		case "manual":
-		case "completion":
-			if !v.Complete {
-				return false
-			}
-		case "ungraded":
-			if !eval(q.Raw, v.Response).Complete {
-				return false
-			}
+		given := func() bool { return !empty(v.Response) && answered(q, v.Response, eval) }
+		switch {
+		case mode == "completion" || q.Evaluation == "completion":
+			ok = v.Complete
+		case mode == "ungraded" || q.Evaluation == "ungraded":
+			ok = given()
 		default:
-			if !v.Checked {
-				return false
-			}
+			ok = (v.Checked || v.Attempts > 0) && given()
 		}
-	}
-	return true
-}
-
-func met(l *Lesson, r *Records, s *State, eval Evaluate, rule *Rule, depth int) bool {
-	if depth > 9 {
-		return false
-	}
-	if rule.Requirement != "" {
-		return condition(l, r, s, eval, rule)
-	}
-	list, any := rule.All, false
-	if len(rule.Any) > 0 {
-		list, any = rule.Any, true
-	}
-	if len(list) == 0 {
-		return false
-	}
-	for i := range list {
-		if met(l, r, s, eval, &list[i], depth+1) == any {
-			return any
-		}
-	}
-	return !any
-}
-
-func condition(l *Lesson, r *Records, s *State, eval Evaluate, c *Rule) bool {
-	var a *Activity
-	var q *Question
-	if c.Activity != "" {
-		a = l.Activity(c.Activity)
-	} else {
-		for _, x := range l.Activities {
-			if x.Question(c.Question) != nil {
-				a = x
-				break
-			}
-		}
-	}
-	if a == nil {
-		return false
-	}
-	if c.Question != "" {
-		if q = a.Question(c.Question); q == nil {
+		if !ok {
 			return false
 		}
 	}
+	return required || r.Viewed[key]
+}
+
+// answered reports whether something usable was answered, whatever its length.
+func answered(q *Question, raw json.RawMessage, eval Evaluate) bool {
+	if q.Type == "essay" || q.Type == "open_response" {
+		var text string
+		return json.Unmarshal(raw, &text) == nil && strings.TrimSpace(text) != ""
+	}
+	return eval(q.Raw, raw).Complete
+}
+
+func met(seed string, l *Lesson, r *Records, s *State, eval Evaluate, rule *Rule, depth int) bool {
+	if depth > 8 {
+		return false
+	}
+	list, any := rule.All, false
+	if len(list) == 0 {
+		list, any = rule.Any, true
+	}
+	left := false
+	for i := range list {
+		x := &list[i]
+		var ok bool
+		if x.Requirement != "" {
+			a := x.target(l)
+			// A condition on a question the pool didn't give this learner doesn't count.
+			if x.Question != "" && a != nil && !given(seed, l, a, x.Question) {
+				continue
+			}
+			ok = a != nil && condition(seed, l, a, r, s, eval, x)
+		} else {
+			ok = met(seed, l, r, s, eval, x, depth+1)
+		}
+		left = true
+		if ok == any {
+			return any
+		}
+	}
+	return left && !any
+}
+
+func given(seed string, l *Lesson, a *Activity, question string) bool {
+	for _, q := range Order(seed, l, a) {
+		if q.ID == question {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Rule) target(l *Lesson) *Activity {
+	if r.Activity != "" {
+		return l.Activity(r.Activity)
+	}
+	for _, a := range l.Activities {
+		if a.Question(r.Question) != nil {
+			return a
+		}
+	}
+	return nil
+}
+
+func condition(seed string, l *Lesson, a *Activity, r *Records, s *State, eval Evaluate, c *Rule) bool {
 	key := Key(l.ID, a.ID)
-	answered := func(q *Question) bool {
-		v, ok := s.Questions[Key(key, q.ID)]
-		return ok && eval(q.Raw, v.Response).Complete
+	_, handedIn := r.Handins[key]
+	var targets, required []*Question
+	for _, q := range Order(seed, l, a) {
+		if c.Question != "" && q.ID != c.Question {
+			continue
+		}
+		targets = append(targets, q)
+		if q.Required || c.Question != "" {
+			required = append(required, q)
+		}
+	}
+	state := func(q *Question) QuestionState { return s.Questions[Key(key, q.ID)] }
+	every := func(ok func(q *Question) bool) bool {
+		for _, q := range required {
+			if !ok(q) {
+				return false
+			}
+		}
+		return true
 	}
 	switch c.Requirement {
 	case "viewed":
 		return r.Viewed[key]
 	case "attempted":
-		if q != nil {
-			return s.Questions[Key(key, q.ID)].Attempted
+		if a.Type == "assignment" {
+			return handedIn
 		}
-		for _, x := range a.Questions {
-			if s.Questions[Key(key, x.ID)].Attempted {
+		for _, q := range targets {
+			if state(q).Attempted {
 				return true
 			}
 		}
 		return false
 	case "answered":
-		if q != nil {
-			return answered(q)
+		if a.Type == "assignment" {
+			return handedIn
 		}
-		for _, x := range a.Questions {
-			if x.Required && !answered(x) {
-				return false
-			}
-		}
-		return true
+		return every(func(q *Question) bool { v := state(q); return v.Attempted && eval(q.Raw, v.Response).Complete })
 	case "submitted":
 		if a.Type == "assignment" {
-			_, ok := r.Handins[key]
-			return ok
+			return handedIn
 		}
-		return s.Assessments[key].Submitted
+		if a.Type == "assessment" {
+			return s.Assessments[key].Submitted
+		}
+		return len(targets) > 0 && every(func(q *Question) bool { return state(q).Attempts > 0 })
 	case "passed":
+		if c.Question != "" || a.Type != "assessment" {
+			return len(required) > 0 && every(func(q *Question) bool { v := state(q).Correct; return v != nil && *v })
+		}
 		v := s.Assessments[key]
-		if v.PendingManual || !v.Submitted {
+		if !v.Submitted || v.PendingManual || v.Possible == 0 || v.Passed != nil && !*v.Passed {
 			return false
 		}
-		if c.MinimumScore != nil && v.Score < *c.MinimumScore {
-			return false
+		if c.MinimumScore == nil {
+			return v.Passed != nil
 		}
-		return c.MinimumScore != nil && v.Passed == nil || v.Passed != nil && *v.Passed
+		return v.Score >= *c.MinimumScore
 	case "manually_marked_complete":
-		if q != nil {
-			return r.Done[Key(key, q.ID)]
+		if c.Question != "" {
+			return r.Done[Key(key, c.Question)]
 		}
 		return r.Done[key]
 	}

@@ -531,7 +531,7 @@ func (a *App) progress(ctx context.Context, key string) (m, error) {
 	}
 	questions := map[string]m{}
 	for k, s := range v.state.Questions {
-		questions[k] = m{"response": s.Response, "complete": s.Complete, "correct": s.Correct, "attempted": true, "checked": s.Checked, "earned": s.Earned, "attempts": s.Attempts, "updatedAt": iso(last)}
+		questions[k] = m{"response": s.Response, "complete": s.Complete, "correct": s.Correct, "attempted": true, "checked": s.Checked, "earned": s.Earned, "attempts": s.Attempts, "updatedAt": iso(v.records.Answers[k].Changed)}
 	}
 	handins := map[string]m{}
 	for k, h := range v.records.Handins {
@@ -640,18 +640,20 @@ func (v *view) accept(k string, raw json.RawMessage, now time.Time) (any, error)
 		if null {
 			return nil, nil
 		}
-		var x learn.Answer
-		if json.Unmarshal(raw, &x) != nil || len(x.Response) == 0 || x.Attempts < 0 {
+		var x struct {
+			Response json.RawMessage `json:"r"`
+			Check    bool            `json:"check"`
+		}
+		if json.Unmarshal(raw, &x) != nil || len(x.Response) == 0 {
 			return bad("not an answer")
 		}
-		if ac.Type == "assessment" {
-			// Only submitting checks these.
-			old := v.records.Answers[k[cut:]]
-			x.Checked, x.Attempts = old.Checked, old.Attempts
+		ans := v.changed(k[cut:], x.Response, now)
+		if x.Check && ac.Type != "assessment" { // only submitting checks an assessment
+			ans, _ = ans.Check(ac, ac.Question(ids[2]), pack.Evaluate)
 		}
-		return x, nil
+		return ans, nil
 	case store.KeyDone, store.KeyViewed:
-		if ac == nil || len(ids) != 2 {
+		if ac == nil || len(ids) != 2 && (kind == store.KeyViewed || ac.Question(ids[2]) == nil) {
 			return bad("no such activity")
 		}
 		if null {

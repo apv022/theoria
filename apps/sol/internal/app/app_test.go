@@ -544,7 +544,7 @@ func TestWhatThePageStores(t *testing.T) {
 		return w.Code, out
 	}
 	// A page that lies about a verdict is not believed.
-	code, out := post(`{"set":{"q/features:question-showcase:mc":{"r":"b","c":true,"n":1,"correct":true},"at":{"l":"features"}}}`)
+	code, out := post(`{"set":{"q/features:question-showcase:mc":{"r":"b","check":true,"c":true,"d":true,"correct":true},"at":{"l":"features"}}}`)
 	x, _ := out["questions"].(map[string]any)["features:question-showcase:mc"].(map[string]any)
 	if code != 200 || x["correct"] != false || out["currentLessonId"] != "features" {
 		t.Errorf("%d %v", code, x)
@@ -559,7 +559,7 @@ func TestWhatThePageStores(t *testing.T) {
 	if fmt.Sprint(out["missing"]) != "[assessed]" {
 		t.Errorf("missing: %v", out["missing"])
 	}
-	_, out = post(`{"set":{"q/features:assessment-showcase:assessed":{"r":"true","c":true,"n":7}},"submit":"features:assessment-showcase"}`)
+	_, out = post(`{"set":{"q/features:assessment-showcase:assessed":{"r":"true","check":true,"n":7}},"submit":"features:assessment-showcase"}`)
 	if s := out["assessments"].(map[string]any)["features:assessment-showcase"].(map[string]any); s["passed"] != true || s["attempts"] != 1.0 {
 		t.Errorf("assessment: %v", s)
 	}

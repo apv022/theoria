@@ -660,12 +660,11 @@ func (a *App) actAnswer(ctx context.Context, x args, dry bool) (any, error) {
 		return nil, err
 	}
 	key := learn.Key(l.ID, ac.ID, q.ID)
-	ans := learn.Answer{Response: raw, Attempts: v.records.Answers[key].Attempts}
+	ans := v.changed(key, raw, a.store.Now())
 	out := m{"course": x.Course, "question": key, "kept": true}
 	if ac.Type != "assessment" && !x.Keep {
-		ans.Checked = true
-		ans.Attempts++
-		got := pack.Evaluate(q.Raw, raw)
+		var got learn.Verdict
+		ans, got = ans.Check(ac, q, pack.Evaluate)
 		out["complete"], out["correct"], out["earned"], out["points"] = got.Complete, got.Correct, got.Earned, q.Points
 		if len(got.Feedback) > 0 {
 			out["feedback"] = got.Feedback
@@ -680,6 +679,15 @@ func (a *App) actAnswer(ctx context.Context, x args, dry bool) (any, error) {
 	return out, a.store.Write(ctx, x.Course, store.Set{store.KeyAnswer + key: ans, store.KeyInfo: v.info(), store.KeyPlace: store.Place{Lesson: l.ID, Activity: ac.ID}})
 }
 
+// changed is the stored answer with a new response in it.
+func (v *view) changed(key string, raw json.RawMessage, now time.Time) learn.Answer {
+	old := v.records.Answers[key]
+	if bytes.Equal(old.Response, raw) {
+		return old
+	}
+	return learn.Answer{Response: raw, Attempts: old.Attempts, Done: old.Done, Changed: now.UnixMilli()}
+}
+
 // submit scores an assessment from the saved answers.
 func (a *App) submit(ctx context.Context, v *view, l *learn.Lesson, ac *learn.Activity, dry bool) (learn.AssessmentState, []string, error) {
 	got, missing := learn.Submit(v.Key, l, ac, v.records, pack.Evaluate, a.store.Now())
@@ -691,7 +699,9 @@ func (a *App) submit(ctx context.Context, v *view, l *learn.Lesson, ac *learn.Ac
 	for _, q := range learn.Order(v.Key, l, ac) {
 		k := learn.Key(key, q.ID)
 		if ans, ok := v.records.Answers[k]; ok {
-			ans.Attempts, ans.Checked = ans.Attempts+1, true
+			if ans, _ = ans.Check(ac, q, pack.Evaluate); q.Manual() {
+				ans.Checked = false
+			}
 			set[store.KeyAnswer+k] = ans
 			v.records.Answers[k] = ans
 		}
@@ -1050,7 +1060,7 @@ func (v *view) reviews() []ReviewRow {
 			r.Question = q.ID
 			key = learn.Key(key, q.ID)
 		}
-		if rv, ok := v.records.Reviews[key]; ok {
+		if rv, ok := v.records.Review(key); ok {
 			r.Review = &rv
 			got, of, ok := v.course.Fraction(l, rubric, points, rv)
 			r.Points, r.Done = got, ok || rubric == "" && points == 0
@@ -1067,7 +1077,7 @@ func (v *view) reviews() []ReviewRow {
 			}
 			for _, q := range ac.Questions {
 				k := learn.Key(l.ID, ac.ID, q.ID)
-				if s, ok := v.state.Questions[k]; ok && q.Manual() && (s.Checked || v.state.Assessments[learn.Key(l.ID, ac.ID)].Submitted) {
+				if s, ok := v.state.Questions[k]; ok && q.Manual() && s.Attempts > 0 {
 					add(l, ac, q, q.Rubric, q.Points, s.Response)
 				}
 			}
