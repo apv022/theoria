@@ -447,3 +447,74 @@ test("source-first imports preserve every byte, asset, kind, and literal marker"
     "stress fixture must retain its complete question load",
   );
 });
+
+test("questions keep their places between the paragraphs when a course is edited", async () => {
+  const question = (id: string) =>
+    `\`\`\`mcf-question\nid: ${id}\ntype: true_false\nprompt: 'Is ${id} true?'\nanswer: true\n\`\`\``;
+  const code =
+    "````mcf-question\nid: code\ntype: true_false\nprompt: |-\n  Does this print 1?\n\n  ```text\n  print 1\n  ```\nanswer: true\n````";
+  const source = (body: string) => [
+    {
+      path: "manifest.yaml",
+      bytes: bytes(
+        new TextEncoder().encode(
+          'mcf: "1.1"\nkind: lesson\nid: org.example.places\ntitle: "Places"\nlanguage: en\nentry: lesson.mcf\n',
+        ),
+      ),
+    },
+    {
+      path: "lesson.mcf",
+      bytes: bytes(
+        new TextEncoder().encode(
+          `---\nid: one\ntitle: "One"\n---\n\n:::mcf-activity\nid: practice\ntype: practice\n:::\n\n${body}\n\n:::mcf-end\n`,
+        ),
+      ),
+    },
+  ];
+  const parse = async (files: readonly SerializedFile[]) => {
+    const result = await validateFiles(files);
+    assert.ok(result.valid && result.package?.kind === "lesson");
+    return result.package;
+  };
+  const outline = (pkg: Extract<ReaderPackage, { kind: "lesson" }>) =>
+    pkg.lesson.activities[0]!.content.split("\n").filter((line) => line.trim());
+  const body = `Before.\n\n${question("first")}\n\nBetween.\n\n${question("second")}\n\n${code}\n\nAfter.`;
+  const parsed = await parse(source(body));
+  const once = generatedFiles(parsed);
+  const lesson = fileText(once.find((file) => file.path === "lesson.mcf")!);
+  assert.ok(!lesson.includes("data-mcf-question"), lesson);
+  const again = await parse(serialized(once));
+  assert.deepEqual(outline(again), outline(parsed));
+  assert.deepEqual(
+    again.lesson.activities[0]!.questions,
+    parsed.lesson.activities[0]!.questions,
+  );
+  assert.deepEqual(
+    generatedFiles(again).map(fileText),
+    once.map(fileText),
+    "a second round changes nothing",
+  );
+
+  // An author moved a place up against the text, removed a question and added one.
+  const [activity] = structuredClone(parsed.lesson.activities) as {
+    content: string;
+    questions: Record<string, unknown>[];
+  }[];
+  activity!.content =
+    'Before.\n<div data-mcf-question="second"></div>\nBetween.\n\n<div data-mcf-question="first"></div>\n\nAfter.';
+  activity!.questions = [
+    activity!.questions[1]!,
+    { ...activity!.questions[0]!, id: "new" },
+  ];
+  const edited = {
+    ...parsed,
+    lesson: { ...parsed.lesson, activities: [activity] },
+  } as unknown as ReaderPackage;
+  assert.deepEqual(outline(await parse(serialized(generatedFiles(edited)))), [
+    "Before.",
+    '<div data-mcf-question="second"></div>',
+    "Between.",
+    "After.",
+    '<div data-mcf-question="new"></div>',
+  ]);
+});
