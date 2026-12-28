@@ -162,3 +162,57 @@ test("v4 to v5 adds durable sync stores without claiming or queuing local data",
   assert.equal((await store.sync.records()).length, 0);
   assert.equal((await store.sync.outbox()).length, 0);
 });
+
+test("two tabs that change one record at the same time both keep their change", async () => {
+  const factory = new IDBFactory();
+  const [first, second] = [
+    new IndexedDbLocalStore("two-tabs", factory),
+    new IndexedDbLocalStore("two-tabs", factory),
+  ];
+  const id = packageId("shared");
+  const add = (store: IndexedDbLocalStore, name: string) =>
+    store.progress.update(id, (stored) => ({
+      ...((stored ?? { packageId: id }) as LearnerProgress),
+      viewedActivities: { ...stored?.viewedActivities, [name]: true },
+    }));
+  await Promise.all([
+    add(first, "one"),
+    add(second, "two"),
+    add(first, "three"),
+  ]);
+  assert.deepEqual((await first.progress.get(id))?.viewedActivities, {
+    one: true,
+    two: true,
+    three: true,
+  });
+  const [left, right] = await Promise.all([
+    first.sync.settings(),
+    second.sync.settings(),
+  ]);
+  assert.equal(left.deviceId, right.deviceId);
+});
+
+test("a change that throws leaves the record alone", async () => {
+  const store = new IndexedDbLocalStore("throwing", new IDBFactory());
+  const id = packageId("kept");
+  await store.progress.put({ packageId: id, revision: 1 } as LearnerProgress);
+  await assert.rejects(
+    store.progress.update(id, () => {
+      throw new Error("no");
+    }),
+    /no/,
+  );
+  assert.equal((await store.progress.get(id))?.revision, 1);
+});
+
+test("an upgrade or a deletion elsewhere isn't blocked by an open store", async () => {
+  const factory = new IDBFactory();
+  const store = new IndexedDbLocalStore("upgrade", factory);
+  await store.progress.list();
+  await new Promise<void>((resolve, reject) => {
+    const request = factory.deleteDatabase("upgrade");
+    request.onsuccess = () => resolve();
+    request.onblocked = () => reject(new Error("blocked"));
+  });
+  assert.deepEqual(await store.progress.list(), []);
+});

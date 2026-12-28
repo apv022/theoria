@@ -7,6 +7,7 @@ import {
 } from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
 import {
+  mergeProgress,
   packageId as asPackageId,
   type LearnerProgress,
   type LearnerQuestionState,
@@ -1619,6 +1620,27 @@ function ReaderCoursePresentation({
 
 class ReaderProblem extends Error {}
 
+/** Both copies are from this browser, so a restart that only one of them knows of drops nothing. */
+const mergeTabs = (
+  shown: LearnerProgress,
+  stored: LearnerProgress,
+): LearnerProgress => {
+  const resetGeneration = Math.max(
+    shown.resetGeneration ?? 0,
+    stored.resetGeneration ?? 0,
+  );
+  return mergeProgress(
+    { ...shown, resetGeneration },
+    { ...stored, resetGeneration },
+  );
+};
+
+const sameRecord = (
+  left: LearnerProgress | undefined,
+  right: LearnerProgress | undefined,
+): boolean =>
+  left?.revision === right?.revision && left?.updatedAt === right?.updatedAt;
+
 export function ReaderExperience({
   packageId,
   lessonId,
@@ -1632,13 +1654,45 @@ export function ReaderExperience({
   const [currentLessonId, setCurrentLessonId] = useState<string>();
   const [unsaved, setUnsaved] = useState<string>();
   const initialLesson = useRef(lessonId);
+  // The stored record as this page last read or wrote it, and what another tab or a sync wrote since.
+  const known = useRef<LearnerProgress>(undefined);
+  const foreign = useRef<LearnerProgress>(undefined);
   const saver = useMemo(
     () =>
       createSaver<LearnerProgress>(
-        (value) =>
-          store
-            ? store.progress.put(value)
-            : Promise.reject(new Error("Storage is unavailable.")),
+        async (value) => {
+          if (!store) throw new Error("Storage is unavailable.");
+          let merged = false;
+          known.current = await store.progress.update(
+            value.packageId,
+            (stored) => {
+              if (
+                stored &&
+                stored.contentId === value.contentId &&
+                !sameRecord(stored, known.current)
+              ) {
+                foreign.current = stored;
+                merged = true;
+              }
+              return foreign.current
+                ? mergeTabs(value, foreign.current)
+                : value;
+            },
+          );
+          if (!merged) return;
+          const stored = known.current;
+          setStatus((now) =>
+            now.state === "ready"
+              ? {
+                  ...now,
+                  progress: refreshAllCompletion(
+                    now.course,
+                    mergeTabs(now.progress, stored),
+                  ),
+                }
+              : now,
+          );
+        },
         (problem) =>
           setUnsaved(
             problem === undefined
@@ -1706,14 +1760,12 @@ export function ReaderExperience({
         );
       const assets = createAssets(result.sourceFiles);
       revoke = assets.revoke;
+      const stored = await store.progress.get(id);
+      known.current = stored;
+      foreign.current = undefined;
       const saved = prepareCourse(
         course,
-        compatibleProgress(
-          await store.progress.get(id),
-          id,
-          result.summary.sourceChecksum,
-          course,
-        ),
+        compatibleProgress(stored, id, result.summary.sourceChecksum, course),
       );
       const available = lessonsOf(course);
       const has = (wanted: string | undefined) =>
@@ -1788,19 +1840,27 @@ export function ReaderExperience({
     if (!course || mode !== "reader" || !store) return;
     const refresh = async () => {
       if (document.visibilityState !== "visible" || !saver.settled) return;
-      const stored = await store.progress.get(asPackageId(packageId));
+      const id = asPackageId(packageId);
+      const stored = await store.progress.get(id);
       const shown = latest.current;
-      if (
-        !stored ||
-        !shown ||
-        !saver.settled ||
-        stored.contentId !== shown.contentId ||
-        stored.revision <= shown.revision
-      )
+      if (!shown || !saver.settled || sameRecord(stored, known.current)) return;
+      if (stored && stored.contentId !== shown.contentId) return;
+      if (!stored && !(await store.library.get(id))) {
+        setStatus({
+          state: "error",
+          message: "This course was removed from the library.",
+        });
         return;
+      }
+      known.current = stored;
+      foreign.current = undefined;
+      // Without a record the course was restarted.
       const progress = refreshAllCompletion(
         course,
-        prepareCourse(course, stored),
+        prepareCourse(
+          course,
+          compatibleProgress(stored, id, shown.contentId, course),
+        ),
       );
       setStatus((value) =>
         value.state === "ready" ? { ...value, progress } : value,

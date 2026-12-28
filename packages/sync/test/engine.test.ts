@@ -169,8 +169,8 @@ test("overlapping synchronization runs share one remote operation", async () => 
   const engine = new TheoriaSyncEngine(local.sync, remote);
   await local.sync.configure({ enabled: true, userId: "user-1" });
   const [first, second] = await Promise.all([
-    engine.syncNow(),
-    engine.syncNow(),
+    engine.syncNow("user-1"),
+    engine.syncNow("user-1"),
   ]);
   assert.deepEqual(first, second);
   assert.equal(remote.listCalls, 1);
@@ -228,8 +228,8 @@ test("independent draft edits preserve a labelled conflict copy", async () => {
     draft("shared", "d".repeat(64), "Second device edit"),
   );
   await first.drafts.put(draft("shared", "e".repeat(64), "First device edit"));
-  await firstEngine.syncNow();
-  const result = await secondEngine.syncNow();
+  await firstEngine.syncNow("user-1");
+  const result = await secondEngine.syncNow("user-1");
 
   assert.equal(result.conflicts, 1);
   const drafts = await second.drafts.list();
@@ -316,16 +316,16 @@ test("library additions merge as a union and tombstones propagate", async () => 
   const secondEngine = new TheoriaSyncEngine(second.sync, remote);
   await secondEngine.enable("download", "user-1");
   await second.library.put(libraryEntry("beta", "2026-08-02T00:00:00.000Z"));
-  await secondEngine.syncNow();
-  await new TheoriaSyncEngine(first.sync, remote).syncNow();
+  await secondEngine.syncNow("user-1");
+  await new TheoriaSyncEngine(first.sync, remote).syncNow("user-1");
   assert.deepEqual(
     (await first.library.list()).map((entry) => entry.packageId).sort(),
     ["alpha", "beta"],
   );
 
   await first.library.delete(packageId("alpha"));
-  await new TheoriaSyncEngine(first.sync, remote).syncNow();
-  await secondEngine.syncNow();
+  await new TheoriaSyncEngine(first.sync, remote).syncNow("user-1");
+  await secondEngine.syncNow("user-1");
   assert.equal(await second.library.get(packageId("alpha")), undefined);
 });
 
@@ -390,4 +390,194 @@ test("compilation artifacts deduplicate by checksum across records", async () =>
   await new TheoriaSyncEngine(local.sync, remote).enable("upload", "user-1");
   assert.equal(remote.uploads, 1);
   assert.equal(remote.records.size, 2);
+});
+
+/** Runs `during` once, in the middle of a call to the cloud. */
+const interrupt = (
+  remote: FakeRemote,
+  method: "apply" | "downloadBlob",
+  during: () => Promise<void>,
+) => {
+  const original = (
+    remote[method] as (...input: unknown[]) => Promise<unknown>
+  ).bind(remote);
+  let done = false;
+  Object.assign(remote, {
+    [method]: async (...input: unknown[]) => {
+      if (!done) {
+        done = true;
+        await during();
+      }
+      return original(...input);
+    },
+  });
+};
+
+test("an answer given during an upload stays queued and is sent next", async () => {
+  const remote = new FakeRemote();
+  const local = store("edit-during-push");
+  const engine = new TheoriaSyncEngine(local.sync, remote);
+  await local.progress.put(progress(1, ["one"]));
+  interrupt(remote, "apply", () => local.progress.put(progress(2, ["two"])));
+  await engine.enable("upload", "user-1");
+  assert.equal((await local.sync.outbox()).length, 1);
+  const id = progress(1, []).packageId;
+  assert.equal((await local.sync.record("progress", id))?.dirty, true);
+  await engine.syncNow("user-1");
+  assert.deepEqual(
+    remote.records.get(`progress:${id}`)?.payload.viewedActivities,
+    { two: true },
+  );
+  assert.equal((await local.sync.outbox()).length, 0);
+});
+
+test("a download doesn't overwrite an edit made while it ran", async () => {
+  const remote = new FakeRemote();
+  const first = store("slow-download-first");
+  const second = store("slow-download-second");
+  const firstEngine = new TheoriaSyncEngine(first.sync, remote);
+  const secondEngine = new TheoriaSyncEngine(second.sync, remote);
+  await first.drafts.put(draft("shared", "a".repeat(64)));
+  await firstEngine.enable("upload", "user-1");
+  await secondEngine.enable("download", "user-1");
+  await first.drafts.put(draft("shared", "b".repeat(64), "From the first"));
+  await firstEngine.syncNow("user-1");
+  interrupt(remote, "downloadBlob", () =>
+    second.drafts.put(draft("shared", "c".repeat(64), "Typed meanwhile")),
+  );
+  const result = await secondEngine.syncNow("user-1");
+  assert.equal(result.conflicts, 1);
+  assert.equal(
+    (await second.drafts.get(draftId("shared")))?.title,
+    "Typed meanwhile",
+  );
+  assert.equal((await second.drafts.list()).length, 2);
+});
+
+test("one account's queue never reaches another account", async () => {
+  const mine = new FakeRemote();
+  const theirs = new FakeRemote();
+  const local = store("two-accounts");
+  await local.progress.put(progress(1, ["mine"]));
+  await new TheoriaSyncEngine(local.sync, mine).enable("upload", "user-1");
+  await local.progress.put(progress(2, ["mine", "later"]));
+
+  const engine = new TheoriaSyncEngine(local.sync, theirs);
+  await assert.rejects(engine.syncNow("user-2"), /another account/);
+  assert.equal(theirs.records.size, 0);
+  assert.equal((await local.sync.outbox()).length, 1);
+
+  // Choosing to start fresh with the other account brings nothing along by itself.
+  const before = (await local.sync.settings()).deviceId;
+  await engine.enable("download", "user-2");
+  assert.equal(theirs.records.size, 0);
+  assert.notEqual((await local.sync.settings()).deviceId, before);
+  // And its first own record doesn't collide with a revision of the first account.
+  await local.progress.put(progress(3, ["theirs"]));
+  const result = await engine.syncNow("user-2");
+  assert.equal(result.failed, 0);
+  assert.equal(theirs.records.size, 1);
+});
+
+test("deleting a claimed draft deletes it in the cloud", async () => {
+  const remote = new FakeRemote();
+  const local = store("draft-deletion");
+  const engine = new TheoriaSyncEngine(local.sync, remote);
+  await local.drafts.put(draft("gone", "a".repeat(64)));
+  await engine.enable("upload", "user-1");
+  await local.drafts.delete(draftId("gone"));
+  await engine.syncNow("user-1");
+  assert.equal(remote.records.get("draft:gone")?.deleted, true);
+  assert.deepEqual(remote.records.get("draft:gone")?.payload, {});
+});
+
+test("a restarted course isn't brought back by an older cloud copy", async () => {
+  const remote = new FakeRemote();
+  const first = store("restart-first");
+  const second = store("restart-second");
+  const firstEngine = new TheoriaSyncEngine(first.sync, remote);
+  const secondEngine = new TheoriaSyncEngine(second.sync, remote);
+  const id = progress(1, []).packageId;
+  await first.progress.put(progress(1, ["one"]));
+  await firstEngine.enable("upload", "user-1");
+  await secondEngine.enable("download", "user-1");
+  await second.progress.put(progress(2, ["one", "two"]));
+  await secondEngine.syncNow("user-1");
+  await first.progress.delete(id);
+  await firstEngine.syncNow("user-1");
+  assert.equal(await first.progress.get(id), undefined);
+  await secondEngine.syncNow("user-1");
+  assert.equal(await second.progress.get(id), undefined);
+});
+
+test("a record that can't be fetched doesn't stop the others", async () => {
+  const remote = new FakeRemote();
+  const first = store("missing-blob-first");
+  await first.drafts.put(draft("broken", "a".repeat(64), "Broken"));
+  await first.progress.put(progress(1, ["one"]));
+  await new TheoriaSyncEngine(first.sync, remote).enable("upload", "user-1");
+  const blobs = new Map(remote.blobs);
+  remote.blobs.clear();
+
+  const second = store("missing-blob-second");
+  const engine = new TheoriaSyncEngine(second.sync, remote);
+  await second.library.put(libraryEntry("own", "2026-08-01T00:00:00.000Z"));
+  const result = await engine.enable("merge", "user-1");
+  assert.equal(result?.failed, 1);
+  assert.equal(result?.uploaded, 1);
+  assert.equal((await second.progress.list()).length, 1);
+  for (const [key, blob] of blobs) remote.blobs.set(key, blob);
+  assert.equal((await engine.syncNow("user-1")).failed, 0);
+  assert.equal((await second.drafts.list()).length, 1);
+});
+
+test("a copy without its file never replaces the complete one", async () => {
+  const remote = new FakeRemote();
+  const local = store("complete-copy");
+  const engine = new TheoriaSyncEngine(local.sync, remote);
+  const record = {
+    id: packageId("large"),
+    manifest: {} as never,
+    archive: new Blob([new Uint8Array(SYNC_ARTIFACT_LIMIT + 1)]),
+    sourceFilename: "large.mcf.zip",
+    sourceChecksum: "3".repeat(64),
+    archiveSize: SYNC_ARTIFACT_LIMIT + 1,
+    importedAt: "2026-08-01T00:00:00.000Z",
+    validation: { state: "valid" as const, diagnostics: [] },
+  };
+  await local.packages.put(record);
+  await engine.enable("upload", "user-1");
+
+  // The same package on a device that only got the description.
+  const other = store("description-only");
+  const otherEngine = new TheoriaSyncEngine(other.sync, remote);
+  await otherEngine.enable("download", "user-1");
+  assert.equal((await other.packages.get(record.id))?.archive.size, 0);
+  await assert.rejects(
+    other.resolveLibrarySource({
+      ...libraryEntry("large", "2026-08-01T00:00:00.000Z"),
+      source: { type: "package", packageRecordId: record.id },
+    }),
+    /only on the device/,
+  );
+  await otherEngine.enable("merge", "user-1");
+  await engine.syncNow("user-1");
+  assert.equal(
+    (await local.packages.get(record.id))?.archive.size,
+    SYNC_ARTIFACT_LIMIT + 1,
+  );
+});
+
+test("work that failed too often can still be retried by hand", async () => {
+  const local = store("retry-by-hand");
+  const remote = new FakeRemote();
+  const engine = new TheoriaSyncEngine(local.sync, remote);
+  await local.progress.put(progress(1, ["one"]));
+  remote.failApply = true;
+  await engine.enable("upload", "user-1");
+  for (let run = 0; run < 6; run++) await engine.syncNow("user-1");
+  remote.failApply = false;
+  assert.equal((await engine.syncNow("user-1")).failed, 1);
+  const retried = await engine.syncNow("user-1", { retryFailed: true });
+  assert.deepEqual([retried.uploaded, retried.failed], [1, 0]);
 });
