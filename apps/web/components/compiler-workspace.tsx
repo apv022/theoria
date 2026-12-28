@@ -13,8 +13,8 @@ import type {
   ValidationDiagnostic,
 } from "@theoria/package-model";
 import Link from "next/link";
-import { carryOverProgress, isQuotaError } from "../lib/library";
-import { localPackageId, toReaderStructure } from "@theoria/reader";
+import { isQuotaError } from "../lib/library";
+import { localPackageId } from "@theoria/reader";
 import { Button, Status } from "@theoria/ui";
 import {
   useCallback,
@@ -304,7 +304,7 @@ export function CompilerWorkspace() {
 
   const addOutputToLibrary = async () => {
     if (!output?.compilationId || !store) return;
-    const { manifest, sourceChecksum } = output.result.summary;
+    const { manifest } = output.result.summary;
     const id = localPackageId(
       manifest.id,
       manifest.version,
@@ -324,15 +324,9 @@ export function CompilerWorkspace() {
           compilationId: output.compilationId,
         },
       });
-      // A result reopened from history has no parsed course to carry answers into.
-      const course = output.result.sourceFiles.length
-        ? toReaderStructure(output.result.readerPackage)
-        : undefined;
-      const carried =
-        course && (await carryOverProgress(store, course, id, sourceChecksum));
       setNotice({
         added: true,
-        text: `${manifest.title} was added to your library.${carried ? ` Your progress from version ${carried} was carried over.` : ""}`,
+        text: `${manifest.title} was added to your library.`,
       });
     } catch (reason) {
       setNotice({

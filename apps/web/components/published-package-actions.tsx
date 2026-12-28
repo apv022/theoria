@@ -3,11 +3,7 @@
 import { draftFromResult } from "@theoria/authoring";
 import { WorkerMcfEngine } from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
-import {
-  carryOverProgress,
-  diagnosticText,
-  isQuotaError,
-} from "../lib/library";
+import { diagnosticText, isQuotaError } from "../lib/library";
 import {
   packageId,
   type LearnerProgress,
@@ -151,8 +147,7 @@ export function PublishedPackageActions({
     setMessage("Downloading canonical source…");
     void (async () => {
       const result = await validatedSource();
-      const course = toReaderStructure(result.readerPackage);
-      if (!course)
+      if (!toReaderStructure(result.readerPackage))
         throw new Error(
           `${result.summary.manifest.kind} packages cannot open in the learner.`,
         );
@@ -178,18 +173,12 @@ export function PublishedPackageActions({
         origin: "repository",
         source: { type: "package", packageRecordId: localId },
       });
-      const carried = await carryOverProgress(
-        store,
-        course,
-        localId,
-        result.summary.sourceChecksum,
-      );
       setProgress(await store.progress.get(localId));
       setAdded(true);
-      setOtherVersion(false);
       setMessage(
-        `${manifest.title} was added to this browser.${carried ? ` Your progress from version ${carried} was carried over.` : ""}`,
+        `${manifest.title} was added to this browser.${otherVersion ? " Your library can bring answers over from the other version." : ""}`,
       );
+      setOtherVersion(false);
     })()
       .catch((reason) =>
         setError(
@@ -354,8 +343,9 @@ export function PublishedPackageActions({
       ) : null}
       {otherVersion && !added ? (
         <Notice title="Another version is already local">
-          Adding this release creates a separate local package and preserves
-          progress for the older version.
+          Adding this release creates a separate local package. The other
+          version keeps its progress, and your library can bring over the
+          answers to questions that didn’t change.
         </Notice>
       ) : null}
       {message ? <p role="status">{message}</p> : null}

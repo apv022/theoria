@@ -89,45 +89,49 @@ const first = (answer: string) =>
 
 const course = (version: string, answer = "velocity") =>
   Buffer.from(
-    zipSync({
-      "manifest.yaml": encoder.encode(
-        [
-          'mcf: "1.1"',
-          "kind: course",
-          "id: org.example.motion",
-          'title: "Motion course"',
-          "language: en",
-          `version: "${version}"`,
-          "rubrics:",
-          "  - id: reasoning",
-          '    title: "Reasoning"',
-          "    criteria:",
-          "      - id: clear",
-          '        description: "The reason is clear."',
-          "        levels:",
-          '          - {id: full, description: "Very clear", points: 4}',
-          '          - {id: half, description: "Partly clear", points: 2}',
-          '          - {id: none, description: "Not clear", points: 0}',
-          "chapters: [{source: chapters/c}]",
-          "",
-        ].join("\n"),
-      ),
-      "chapters/c/chapter.yaml": encoder.encode(
-        'id: c\ntitle: "Mechanics"\nlessons: [lessons/one.mcf, lessons/two.mcf]\n',
-      ),
-      "chapters/c/lessons/one.mcf": encoder.encode(first(answer)),
-      "chapters/c/lessons/two.mcf": encoder.encode(
-        lesson(
-          "two",
-          "Energy",
-          activity(
-            ["type: notes", "id: text", 'title: "Kinetic energy"'],
-            "Joule measured the équivalent of heat. Back to [motion](one.mcf).",
+    zipSync(
+      {
+        "manifest.yaml": encoder.encode(
+          [
+            'mcf: "1.1"',
+            "kind: course",
+            "id: org.example.motion",
+            'title: "Motion course"',
+            "language: en",
+            `version: "${version}"`,
+            "rubrics:",
+            "  - id: reasoning",
+            '    title: "Reasoning"',
+            "    criteria:",
+            "      - id: clear",
+            '        description: "The reason is clear."',
+            "        levels:",
+            '          - {id: full, description: "Very clear", points: 4}',
+            '          - {id: half, description: "Partly clear", points: 2}',
+            '          - {id: none, description: "Not clear", points: 0}',
+            "chapters: [{source: chapters/c}]",
             "",
+          ].join("\n"),
+        ),
+        "chapters/c/chapter.yaml": encoder.encode(
+          'id: c\ntitle: "Mechanics"\nlessons: [lessons/one.mcf, lessons/two.mcf]\n',
+        ),
+        "chapters/c/lessons/one.mcf": encoder.encode(first(answer)),
+        "chapters/c/lessons/two.mcf": encoder.encode(
+          lesson(
+            "two",
+            "Energy",
+            activity(
+              ["type: notes", "id: text", 'title: "Kinetic energy"'],
+              "Joule measured the équivalent of heat. Back to [motion](one.mcf).",
+              "",
+            ),
           ),
         ),
-      ),
-    }),
+      },
+      // The same course file every time, so that a copy is recognized.
+      { mtime: new Date("2026-01-01T00:00:00Z") },
+    ),
   );
 
 async function add(page: Page, version = "1.0.0", answer?: string) {
@@ -358,26 +362,86 @@ for (const width of [320, 390, 768])
       ).toBe(true);
   });
 
-test("a new version of a course goes on with the answers from the old one", async ({
+test("a new version offers the answers of the old one, except to changed questions", async ({
   page,
 }) => {
   await open(page);
-  const vector = place(page, "vector");
-  await vector.getByLabel("Velocity").check();
-  await vector.getByRole("button", { name: "Check answer" }).click();
-  await expect(vector.getByText("Correct — nicely done.")).toBeVisible();
+  await place(page, "vector").getByLabel("Velocity").check();
+  await place(page, "pairs")
+    .getByRole("group", { name: "Metre" })
+    .getByLabel(/^Length/)
+    .check();
+  // The new version has another answer to the first question.
   await add(page, "2.0.0", "speed");
+  const card = page.locator(".library-card").filter({ hasText: "v2.0.0" });
+  await expect(card).toContainText("Not started");
+  await expect(card).toContainText("You have answers in version 1.0.0.");
+  let question = "";
+  page.once("dialog", (dialog) => {
+    question = dialog.message();
+    void dialog.dismiss();
+  });
+  await card.getByRole("button", { name: "Bring them over" }).click();
+  await expect.poll(() => question).toContain("1 answer will stay behind");
+  await expect(card).toContainText("Not started");
+  page.once("dialog", (dialog) => void dialog.accept());
+  await card.getByRole("button", { name: "Bring them over" }).click();
   await expect(
-    page.getByText("Your progress from version 1.0.0 was carried over."),
+    page.getByText("1 answer from version 1.0.0 is now in version 2.0.0."),
   ).toBeVisible();
+  await expect(card.locator(".library-carry")).toHaveCount(0);
+  await card.getByRole("link", { name: "Continue learning" }).click();
+  await expect(
+    place(page, "pairs")
+      .getByRole("group", { name: "Metre" })
+      .getByLabel(/^Length/),
+  ).toBeChecked();
+  await expect(place(page, "vector").getByLabel("Velocity")).not.toBeChecked();
+  await page.goto("/library");
   await page
     .locator(".library-card")
-    .filter({ hasText: "v2.0.0" })
+    .filter({ hasText: "v1.0.0" })
     .getByRole("link", { name: "Continue learning" })
     .click();
-  await expect(vector.getByLabel("Velocity")).toBeChecked();
-  // The new version has another answer key.
-  await expect(vector.getByText("Not quite. Try again.")).toBeVisible();
+  await expect(place(page, "vector").getByLabel("Velocity")).toBeChecked();
+});
+
+test("several files are imported at once, damaged ones are named, and the library can be searched", async ({
+  page,
+}) => {
+  await page.goto("/library");
+  const file = (name: string, buffer: Buffer) => ({
+    name,
+    mimeType: "application/zip",
+    buffer,
+  });
+  const cut = course("9.0.0");
+  const flipped = Buffer.from(course("8.0.0"));
+  flipped[200]! ^= 0xff;
+  await page
+    .getByLabel("Import course file")
+    .setInputFiles([
+      file("one.mcf.zip", course("1.0.0")),
+      file("cut.mcf.zip", cut.subarray(0, cut.length / 2)),
+      file("two.mcf.zip", course("2.0.0")),
+      file("flipped.mcf.zip", flipped),
+      file("three.mcf.zip", course("3.0.0")),
+      file("four.mcf.zip", course("4.0.0")),
+    ]);
+  await expect(
+    page.getByText("4 courses were added to this browser"),
+  ).toBeVisible();
+  const problems = page.locator(".storage-error");
+  await expect(problems).toContainText("cut.mcf.zip is not a valid");
+  await expect(problems).toContainText("flipped.mcf.zip is not a valid");
+  await expect(page.locator(".library-card")).toHaveCount(4);
+  await page.getByLabel("Search your library").fill("motion v3");
+  await expect(page.locator(".library-card")).toHaveCount(1);
+  await expect(page.getByText("1 of 4 courses")).toBeVisible();
+  await page.getByLabel("Search your library").fill("chemistry");
+  await expect(
+    page.getByText("No course in your library has these words."),
+  ).toBeVisible();
 });
 
 test("learning data can be saved to a file and brought back", async ({
@@ -459,4 +523,52 @@ test("a second tab doesn't overwrite answers from the first", async ({
     .check();
   await second.reload();
   await expect(place(second, "vector").getByLabel("Velocity")).toBeChecked();
+});
+
+test("two windows side by side both keep their answers", async ({
+  page,
+  context,
+}) => {
+  await open(page);
+  const second = await context.newPage();
+  await second.goto(page.url());
+  await expect(place(second, "vector")).toBeVisible();
+  // Neither window gets a focus event between these answers.
+  await place(page, "vector").getByLabel("Velocity").check();
+  await expect(
+    place(second, "vector").getByLabel("Velocity"),
+  ).not.toBeChecked();
+  const pair = (from: Page) =>
+    place(from, "pairs")
+      .getByRole("group", { name: "Metre" })
+      .getByLabel(/^Length/);
+  await pair(second).check();
+  await expect(place(second, "vector").getByLabel("Velocity")).toBeChecked();
+  await second
+    .locator('[id="place-one:exam:truth"]')
+    .getByLabel("True")
+    .check();
+  await page.reload();
+  await expect(place(page, "vector").getByLabel("Velocity")).toBeChecked();
+  await expect(pair(page)).toBeChecked();
+  await expect(
+    page.locator('[id="place-one:exam:truth"]').getByLabel("True"),
+  ).toBeChecked();
+});
+
+test("restarting a course in another tab isn't undone by the open reader", async ({
+  page,
+  context,
+}) => {
+  await open(page);
+  await place(page, "vector").getByLabel("Velocity").check();
+  const library = await context.newPage();
+  await library.goto("/library");
+  library.on("dialog", (dialog) => void dialog.accept());
+  await library.getByText("Package actions").click();
+  await library.getByRole("button", { name: "Restart progress" }).click();
+  await expect(library.getByText("Not started")).toBeVisible();
+  await page.bringToFront();
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect(place(page, "vector").getByLabel("Velocity")).not.toBeChecked();
 });

@@ -190,6 +190,103 @@ export function carryProgress(
   });
 }
 
+/** Same content, whatever the order of the fields. */
+const sameContent = (left: unknown, right: unknown): boolean => {
+  if (Object.is(left, right)) return true;
+  if (
+    typeof left !== "object" ||
+    typeof right !== "object" ||
+    !left ||
+    !right ||
+    Array.isArray(left) !== Array.isArray(right)
+  )
+    return false;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (key) =>
+        key in right &&
+        sameContent(
+          (left as Record<string, unknown>)[key],
+          (right as Record<string, unknown>)[key],
+        ),
+    )
+  );
+};
+
+/**
+ * What a learner did in one version of a course, for the parts that another version has unchanged.
+ * An answer to a question that was changed stays behind, and so does the score of a changed test.
+ */
+export function carryUnchanged(
+  previous: LearnerProgress,
+  previousCourse: ReaderStructure,
+  localPackageId: PackageId,
+  contentId: string,
+  course: ReaderStructure,
+): {
+  readonly progress: LearnerProgress;
+  /** Answers and assignments that come along, and those that don't. */
+  readonly kept: number;
+  readonly left: number;
+} {
+  const parts = (from: ReaderStructure) => {
+    const found = new Map<string, unknown>();
+    for (const lesson of lessonsOf(from))
+      for (const activity of lesson.activities) {
+        const { type, questions, submission, passing_score, rubric } = activity;
+        const key = activityKey(lesson.id, activity.id);
+        found.set(key, {
+          type,
+          questions,
+          submission,
+          passing_score,
+          rubric,
+          pool: activity.question_pool_size,
+          // The text of an assignment is the task itself.
+          task: type === "assignment" ? activity.content : undefined,
+        });
+        for (const question of questions)
+          found.set(questionKey(lesson.id, activity.id, question.id), question);
+      }
+    return found;
+  };
+  const before = parts(previousCourse);
+  const after = parts(course);
+  const same = (key: string): boolean =>
+    after.has(key) && sameContent(before.get(key), after.get(key));
+  const work = [
+    ...Object.keys(previous.questions),
+    ...Object.keys(previous.assignmentSubmissions),
+    ...Object.keys(previous.assignmentDrafts ?? {}).filter(
+      (key) => !previous.assignmentSubmissions[key],
+    ),
+  ];
+  const kept = work.filter(same).length;
+  return {
+    kept,
+    left: work.length - kept,
+    progress: carryProgress(
+      {
+        ...previous,
+        questions: only(previous.questions, same),
+        assessments: only(previous.assessments, same),
+        assignmentSubmissions: only(previous.assignmentSubmissions, same),
+        assignmentDrafts: only(previous.assignmentDrafts, same),
+        reviews: only(previous.reviews, same),
+        manualCompletions: only(previous.manualCompletions, same),
+        questionOrders: only(previous.questionOrders, same),
+        matchingOrders: only(previous.matchingOrders, same),
+        orderingOrders: only(previous.orderingOrders, same),
+      },
+      localPackageId,
+      contentId,
+      course,
+    ),
+  };
+}
+
 export function compatibleProgress(
   value: LearnerProgress | undefined,
   localPackageId: PackageId,

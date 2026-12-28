@@ -1,32 +1,105 @@
-import type { LocalStore } from "@theoria/local-store";
-import { extractArchiveFile } from "@theoria/mcf-browser";
-import type { PackageId, ValidationDiagnostic } from "@theoria/package-model";
-import { carryProgress, type ReaderStructure } from "@theoria/reader";
+import type { IndexedDbLocalStore } from "@theoria/local-store";
+import { extractArchiveFile, type WorkerMcfEngine } from "@theoria/mcf-browser";
+import {
+  mergeProgress,
+  type LearnerProgress,
+  type LibraryEntry,
+  type ValidationDiagnostic,
+} from "@theoria/package-model";
+import { carryUnchanged, toReaderStructure } from "@theoria/reader";
 
-/**
- * Starts a course that was just added with the answers from another version of it, when there are any.
- * Returns that version. The other version keeps its own progress.
- */
-export async function carryOverProgress(
-  store: Pick<LocalStore, "progress">,
-  course: ReaderStructure,
-  id: PackageId,
-  contentId: string,
-): Promise<string | undefined> {
-  const all = await store.progress.list();
-  if (all.some((item) => item.packageId === id)) return undefined;
-  const previous = all
+const hasWork = (value: LearnerProgress | undefined): boolean =>
+  value !== undefined &&
+  [
+    value.questions,
+    value.manualCompletions,
+    value.assignmentSubmissions,
+    value.assignmentDrafts ?? {},
+  ].some((items) => Object.keys(items).length > 0);
+
+const courseOf = (entry: LibraryEntry): string =>
+  entry.packageId.slice(0, entry.packageId.lastIndexOf("@"));
+
+/** The version of this course that was worked on last, when this one has no answers yet. */
+export function workedOnVersion(
+  entry: LibraryEntry,
+  entries: readonly LibraryEntry[],
+  progress: Readonly<Record<string, LearnerProgress>>,
+): LibraryEntry | undefined {
+  if (hasWork(progress[entry.packageId])) return undefined;
+  return entries
     .filter(
       (item) =>
-        item.packageId.startsWith(`${course.id}@`) &&
-        (Object.keys(item.questions).length > 0 ||
-          Object.keys(item.manualCompletions).length > 0 ||
-          Object.keys(item.assignmentSubmissions).length > 0),
+        item.packageId !== entry.packageId &&
+        courseOf(item) === courseOf(entry) &&
+        hasWork(progress[item.packageId]),
     )
-    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
-  if (!previous) return undefined;
-  await store.progress.put(carryProgress(previous, id, contentId, course));
-  return previous.packageVersion;
+    .sort((left, right) =>
+      progress[right.packageId]!.updatedAt.localeCompare(
+        progress[left.packageId]!.updatedAt,
+      ),
+    )[0];
+}
+
+/** Works out what `from` can hand over to `to`. Nothing is stored until `save` is called. */
+export async function planCarryOver(
+  store: IndexedDbLocalStore,
+  engine: WorkerMcfEngine,
+  from: LibraryEntry,
+  to: LibraryEntry,
+): Promise<{
+  readonly kept: number;
+  readonly left: number;
+  readonly save: () => Promise<void>;
+}> {
+  const open = async (entry: LibraryEntry) => {
+    const { archive } = await store.resolveLibrarySource(entry);
+    const result = await engine.execute({
+      type: "request",
+      requestId: crypto.randomUUID(),
+      operation: "inspect",
+      input: {
+        type: "archive",
+        name: `${entry.packageId}.mcf.zip`,
+        bytes: await archive.arrayBuffer(),
+      },
+    });
+    const course =
+      result.status === "ok"
+        ? toReaderStructure(result.readerPackage)
+        : undefined;
+    if (result.status !== "ok" || !course)
+      throw new Error(`Version ${entry.version} could not be read.`);
+    return { course, contentId: result.summary.sourceChecksum };
+  };
+  await engine.initialize();
+  const [previous, before, after] = [
+    await store.progress.get(from.packageId),
+    await open(from),
+    await open(to),
+  ];
+  if (!previous) throw new Error("There is nothing to bring over.");
+  const { kept, left, progress } = carryUnchanged(
+    previous,
+    before.course,
+    to.packageId,
+    after.contentId,
+    after.course,
+  );
+  return {
+    kept,
+    left,
+    save: async () => {
+      await store.progress.update(to.packageId, (current) =>
+        current
+          ? mergeProgress(current, {
+              ...progress,
+              resetGeneration: current.resetGeneration ?? 0,
+            })
+          : progress,
+      );
+    },
+  };
 }
 
 /** What went wrong, with the file and line to look at. */
