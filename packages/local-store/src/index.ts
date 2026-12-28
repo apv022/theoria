@@ -12,6 +12,11 @@ export interface DraftStore {
   list(): Promise<readonly PackageDraft[]>;
   get(id: DraftId): Promise<PackageDraft | undefined>;
   put(draft: PackageDraft): Promise<void>;
+  /**
+   * Stores a draft that was opened as `known`. Stores nothing and answers false when another tab or
+   * a sync stored a different one since, or deleted it.
+   */
+  putIfUnchanged(draft: PackageDraft, known: PackageDraft): Promise<boolean>;
   delete(id: DraftId): Promise<void>;
 }
 
@@ -263,6 +268,8 @@ type Mutation =
   /** Queues the stored value without changing it. */
   | { readonly type: "touch" };
 
+class StoredElsewhere extends Error {}
+
 const newSettings = (): LocalSyncSettings => ({
   key: "device",
   deviceId: globalThis.crypto.randomUUID(),
@@ -272,7 +279,29 @@ const newSettings = (): LocalSyncSettings => ({
 });
 
 export class IndexedDbLocalStore implements LocalStore {
-  readonly drafts = this.repository<PackageDraft, DraftId>("drafts");
+  readonly drafts: DraftStore = {
+    ...this.repository<PackageDraft, DraftId>("drafts"),
+    putIfUnchanged: async (draft, known) => {
+      try {
+        await this.mutate("draft", draft.id, {
+          type: "put",
+          combine: (stored) => {
+            const current = stored as PackageDraft | undefined;
+            if (
+              current?.updatedAt !== known.updatedAt ||
+              current.revision !== known.revision
+            )
+              throw new StoredElsewhere();
+            return draft;
+          },
+        });
+        return true;
+      } catch (reason) {
+        if (reason instanceof StoredElsewhere) return false;
+        throw reason;
+      }
+    },
+  };
   readonly packages = this.repository<ImportedPackage, PackageId>("packages");
   readonly library = this.repository<LibraryEntry, PackageId>("library");
   readonly progress = this.repository<LearnerProgress, PackageId>("progress");
@@ -527,11 +556,10 @@ export class IndexedDbLocalStore implements LocalStore {
     stableId: string,
     mutation: Mutation,
   ): Promise<StoredValue | undefined> {
-    const settings = await this.syncSettings();
     const id = `${category}:${stableId}`;
     const storeName = storeFor(category);
     const transaction = await this.transaction(
-      [storeName, "syncRecords", "syncOutbox"],
+      [storeName, "syncRecords", "syncOutbox", "syncSettings"],
       "readwrite",
     );
     const done = transactionDone(transaction);
@@ -539,10 +567,18 @@ export class IndexedDbLocalStore implements LocalStore {
     done.catch(() => undefined);
     const values = transaction.objectStore(storeName);
     const records = transaction.objectStore("syncRecords");
-    const [stored, previous] = (await Promise.all([
+    const device = transaction.objectStore("syncSettings");
+    const [stored, previous, configured] = (await Promise.all([
       requestResult(values.get(stableId)),
       requestResult(records.get(id)),
-    ])) as [StoredValue | undefined, LocalSyncRecord | undefined];
+      requestResult(device.get("device")),
+    ])) as [
+      StoredValue | undefined,
+      LocalSyncRecord | undefined,
+      LocalSyncSettings | undefined,
+    ];
+    const settings = configured ?? newSettings();
+    if (!configured) device.put(settings);
     const deleted = mutation.type === "delete";
     let value: StoredValue | undefined;
     try {

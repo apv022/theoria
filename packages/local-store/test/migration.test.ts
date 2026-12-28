@@ -5,6 +5,7 @@ import {
   packageId,
   type CompilationRecord,
   type LearnerProgress,
+  type PackageDraft,
 } from "@theoria/package-model";
 import { IndexedDbLocalStore } from "../src/index";
 
@@ -215,4 +216,20 @@ test("an upgrade or a deletion elsewhere isn't blocked by an open store", async 
     request.onblocked = () => reject(new Error("blocked"));
   });
   assert.deepEqual(await store.progress.list(), []);
+});
+
+test("a draft that changed in another tab is not overwritten", async () => {
+  const store = new IndexedDbLocalStore("draft-tabs", new IDBFactory());
+  const draft = (updatedAt: string, revision: number) =>
+    ({ id: "draft", updatedAt, revision }) as unknown as PackageDraft;
+  const opened = draft("2026-01-01T00:00:00.000Z", 1);
+  await store.drafts.put(opened);
+  const mine = draft("2026-01-01T00:00:01.000Z", 2);
+  const theirs = draft("2026-01-01T00:00:02.000Z", 2);
+  assert.equal(await store.drafts.putIfUnchanged(theirs, opened), true);
+  assert.equal(await store.drafts.putIfUnchanged(mine, opened), false);
+  assert.deepEqual(await store.drafts.get(opened.id), theirs);
+  await store.drafts.delete(opened.id);
+  assert.equal(await store.drafts.putIfUnchanged(mine, theirs), false);
+  assert.equal(await store.drafts.get(opened.id), undefined);
 });

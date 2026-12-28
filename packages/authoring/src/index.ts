@@ -4,7 +4,10 @@ import type {
   ReaderPackage,
   SerializedFile,
 } from "@theoria/mcf-browser";
-import { normalizeDirectoryFiles } from "@theoria/mcf-browser";
+import {
+  createDeterministicArchive,
+  normalizeDirectoryFiles,
+} from "@theoria/mcf-browser";
 import {
   draftId,
   packageId,
@@ -38,6 +41,20 @@ export const draftInput = (draft: PackageDraft): PackageInput => ({
     bytes: cloneBuffer(file.bytes),
   })),
 });
+
+/** The files of a draft as a ZIP, also when they have errors: work must be able to leave the browser. */
+export const draftArchive = (draft: PackageDraft): Blob =>
+  new Blob(
+    [
+      createDeterministicArchive(
+        draft.sourceFiles.map((file) => ({
+          path: file.path,
+          bytes: new Uint8Array(file.bytes),
+        })),
+      ).slice(),
+    ],
+    { type: "application/zip" },
+  );
 
 export const fileText = (file: DraftSourceFile): string =>
   decoder.decode(file.bytes);

@@ -371,6 +371,8 @@ test("a new version offers the answers of the old one, except to changed questio
     .getByRole("group", { name: "Metre" })
     .getByLabel(/^Length/)
     .check();
+  await page.getByRole("link", { name: "Exit reader" }).click();
+  await expect(page.locator(".library-card")).toBeVisible();
   // The new version has another answer to the first question.
   await add(page, "2.0.0", "speed");
   const card = page.locator(".library-card").filter({ hasText: "v2.0.0" });

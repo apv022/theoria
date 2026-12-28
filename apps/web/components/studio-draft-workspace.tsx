@@ -8,6 +8,7 @@ import {
   addLesson,
   addQuestion,
   authoringLessons,
+  draftArchive,
   draftAssetUsages,
   draftInput,
   duplicateActivity,
@@ -47,6 +48,7 @@ import {
 } from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
 import {
+  draftId as asDraftId,
   type CompilationRecord,
   type PackageDraft,
   type ValidationDiagnostic,
@@ -54,6 +56,7 @@ import {
 import { localPackageId } from "@theoria/reader";
 import { Button, Status } from "@theoria/ui";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -161,6 +164,40 @@ function Diagnostics({
   );
 }
 
+/** Names separated by commas. What is typed stays as typed; the draft gets the parts. */
+function ListField({
+  label,
+  value,
+  hint,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: readonly string[];
+  readonly hint?: string;
+  readonly onChange: (value: string[]) => void;
+}) {
+  const split = (text: string) =>
+    text
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  const [text, setText] = useState(value.join(", "));
+  const shown = split(text).join() === value.join() ? text : value.join(", ");
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        value={shown}
+        onChange={(event) => {
+          setText(event.target.value);
+          onChange(split(event.target.value));
+        }}
+      />
+      {hint ? <small>{hint}</small> : null}
+    </label>
+  );
+}
+
 function MetadataEditor({
   pkg,
   onChange,
@@ -170,7 +207,6 @@ function MetadataEditor({
 }) {
   const set = (patch: Record<string, unknown>, label: string) =>
     onChange(updatePackageMetadata(pkg, patch), label);
-  const authors = (pkg.authors ?? []).join(", ");
   return (
     <section className="studio-form" aria-labelledby="metadata-heading">
       <header>
@@ -223,61 +259,23 @@ function MetadataEditor({
           />
         </label>
       </div>
-      <label className="field">
-        <span>Authors and contributors</span>
-        <input
-          value={authors}
-          onChange={(event) =>
-            set(
-              {
-                authors: event.target.value
-                  .split(",")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-              },
-              "Edit authors",
-            )
-          }
-        />
-        <small>
-          Comma-separated names. Contributor roles remain available in Source.
-        </small>
-      </label>
+      <ListField
+        label="Authors and contributors"
+        value={pkg.authors ?? []}
+        hint="Comma-separated names. Contributor roles remain available in Source."
+        onChange={(authors) => set({ authors }, "Edit authors")}
+      />
       <div className="form-columns">
-        <label className="field">
-          <span>Subjects</span>
-          <input
-            value={((pkg.subjects as string[] | undefined) ?? []).join(", ")}
-            onChange={(event) =>
-              set(
-                {
-                  subjects: event.target.value
-                    .split(",")
-                    .map((item) => item.trim())
-                    .filter(Boolean),
-                },
-                "Edit subjects",
-              )
-            }
-          />
-        </label>
-        <label className="field">
-          <span>Keywords</span>
-          <input
-            value={((pkg.keywords as string[] | undefined) ?? []).join(", ")}
-            onChange={(event) =>
-              set(
-                {
-                  keywords: event.target.value
-                    .split(",")
-                    .map((item) => item.trim())
-                    .filter(Boolean),
-                },
-                "Edit keywords",
-              )
-            }
-          />
-        </label>
+        <ListField
+          label="Subjects"
+          value={(pkg.subjects as string[] | undefined) ?? []}
+          onChange={(subjects) => set({ subjects }, "Edit subjects")}
+        />
+        <ListField
+          label="Keywords"
+          value={(pkg.keywords as string[] | undefined) ?? []}
+          onChange={(keywords) => set({ keywords }, "Edit keywords")}
+        />
         <label className="field">
           <span>Duration</span>
           <input
@@ -697,50 +695,50 @@ function ContentEditor({
           ) : null}
           {activity.type === "assignment" ? (
             <div className="form-columns">
-              <label className="field">
-                <span>Submission modes</span>
-                <input
-                  value={(activity.submission?.modes ?? []).join(", ")}
-                  onChange={(event) =>
-                    mutateActivity(
-                      {
-                        submission: {
-                          ...(activity.submission ?? { modes: [] }),
-                          modes: event.target.value
-                            .split(",")
-                            .map((item) => item.trim())
-                            .filter((item) =>
-                              ["text", "file", "url"].includes(item),
-                            ) as ("text" | "file" | "url")[],
-                        },
+              <fieldset className="field check-list">
+                <legend>Submission modes</legend>
+                {(["text", "file", "url"] as const).map((mode) => {
+                  const modes = activity.submission?.modes ?? [];
+                  return (
+                    <label className="check-field" key={mode}>
+                      <input
+                        type="checkbox"
+                        checked={modes.includes(mode)}
+                        onChange={(event) =>
+                          mutateActivity(
+                            {
+                              submission: {
+                                ...(activity.submission ?? { modes: [] }),
+                                modes: event.target.checked
+                                  ? [...modes, mode]
+                                  : modes.filter((item) => item !== mode),
+                              },
+                            },
+                            "Edit submission modes",
+                          )
+                        }
+                      />
+                      {mode}
+                    </label>
+                  );
+                })}
+              </fieldset>
+              <ListField
+                key={activity.id}
+                label="Accepted media types"
+                value={activity.submission?.accepted_media_types ?? []}
+                onChange={(accepted_media_types) =>
+                  mutateActivity(
+                    {
+                      submission: {
+                        ...(activity.submission ?? { modes: ["text"] }),
+                        accepted_media_types,
                       },
-                      "Edit submission modes",
-                    )
-                  }
-                />
-              </label>
-              <label className="field">
-                <span>Accepted media types</span>
-                <input
-                  value={
-                    activity.submission?.accepted_media_types?.join(", ") ?? ""
-                  }
-                  onChange={(event) =>
-                    mutateActivity(
-                      {
-                        submission: {
-                          ...(activity.submission ?? { modes: ["text"] }),
-                          accepted_media_types: event.target.value
-                            .split(",")
-                            .map((item) => item.trim())
-                            .filter(Boolean),
-                        },
-                      },
-                      "Edit accepted media",
-                    )
-                  }
-                />
-              </label>
+                    },
+                    "Edit accepted media",
+                  )
+                }
+              />
               <label className="field">
                 <span>Rubric ID</span>
                 <input
@@ -771,6 +769,9 @@ function ContentEditor({
             <small>
               Fenced code, tables, links, math, and asset references are
               preserved literally.
+              {activity.questions.length
+                ? " A line like <div data-mcf-question=…> is the place of a question. Move it to move the question."
+                : ""}
             </small>
           </label>
           <div className="studio-inline-actions">
@@ -1136,12 +1137,38 @@ function QuestionSemanticsEditor({
   );
 }
 
+const isSameDraft = (
+  left: PackageDraft | undefined,
+  right: PackageDraft | undefined,
+): boolean =>
+  left?.updatedAt === right?.updatedAt && left?.revision === right?.revision;
+
+/**
+ * Puts the outcome of a check into the draft it was made for. Checking takes a while, and an answer
+ * for older text must not replace what was typed since.
+ */
+const withResult =
+  (checked: PackageDraft, result: EngineResult) =>
+  (value: PackageDraft | undefined): PackageDraft | undefined =>
+    !value || value.sourceFiles !== checked.sourceFiles
+      ? value
+      : result.status === "ok"
+        ? acceptValidation(value, result)
+        : result.status === "error"
+          ? withValidation(value, {
+              state: "invalid",
+              diagnostics: result.diagnostics,
+              checkedAt: new Date().toISOString(),
+            })
+          : value;
+
 export function StudioDraftWorkspace({
   draftId,
 }: {
   readonly draftId: string;
 }) {
   const { identity } = useAuth();
+  const router = useRouter();
   const engine = useMemo(() => new WorkerMcfEngine(), []);
   const [draft, setDraft] = useState<PackageDraft>();
   const [saveState, setSaveState] = useState<
@@ -1157,6 +1184,13 @@ export function StudioDraftWorkspace({
   const [assetMessage, setAssetMessage] = useState<string>();
   const [coverUrl, setCoverUrl] = useState<string>();
   const validationRequest = useRef<string | undefined>(undefined);
+  // The draft as it is on the page, and as this page last read or stored it.
+  const latest = useRef<PackageDraft>(undefined);
+  const saved = useRef<PackageDraft>(undefined);
+  const writing = useRef(0);
+  const unapplied = useRef(false);
+  unapplied.current = sourceDirty;
+  const [conflict, setConflict] = useState(false);
 
   useEffect(() => {
     void engine.initialize();
@@ -1165,47 +1199,120 @@ export function StudioDraftWorkspace({
       setSaveState("error");
       return;
     }
-    void store.drafts.get(draftId as PackageDraft["id"]).then((value) => {
-      const migrated = migrateDraft(value);
-      if (!migrated)
-        setError("This draft is missing or uses an unsupported schema.");
-      else {
+    void store.drafts
+      .get(draftId as PackageDraft["id"])
+      .then((value) => {
+        const migrated = migrateDraft(value);
+        if (!migrated) {
+          setError("This draft is missing or uses an unsupported schema.");
+          return;
+        }
+        saved.current = migrated;
         setDraft(migrated);
         const selected =
           migrated.sourceFiles.find(
             (file) => file.path === migrated.editor.selectedPath,
           ) ?? migrated.sourceFiles.find((file) => file.kind === "text");
-        if (selected) {
-          setSourcePath(selected.path);
-          setSourceBuffer(fileText(selected));
-        }
+        if (selected) setSourcePath(selected.path);
         setSaveState("saved");
-      }
-    });
+      })
+      .catch(() => {
+        setError("This browser’s storage could not be read. Reload the page.");
+        setSaveState("error");
+      });
     return () => engine.dispose();
   }, [draftId, engine]);
 
-  useEffect(() => {
-    if (!draft || !store || saveState === "loading") return;
+  /** Stores the newest draft, unless another tab or a sync stored a different one meanwhile. */
+  const save = useCallback(async () => {
+    const value = latest.current;
+    if (!store || !value || value === saved.current) return;
+    const before = saved.current;
+    if (!before) return;
     setSaveState("saving");
-    const timer = setTimeout(() => {
-      void store.drafts
-        .put(draft)
-        .then(() => setSaveState("saved"))
-        .catch((reason) => {
-          setSaveState("error");
-          setError(
-            reason instanceof DOMException &&
-              reason.name === "QuotaExceededError"
-              ? "Browser storage quota was exceeded. Export and remove unused drafts."
-              : reason instanceof Error
-                ? reason.message
-                : "Autosave failed.",
-          );
-        });
-    }, 350);
+    // Set first: the next save starts from this one.
+    saved.current = value;
+    writing.current += 1;
+    try {
+      if (!(await store.drafts.putIfUnchanged(value, before))) {
+        saved.current = before;
+        setConflict(true);
+        setSaveState("error");
+        return;
+      }
+      if (latest.current === value) setSaveState("saved");
+    } catch (reason) {
+      if (saved.current === value) saved.current = before;
+      setSaveState("error");
+      setError(
+        reason instanceof DOMException && reason.name === "QuotaExceededError"
+          ? "Browser storage quota was exceeded. Export and remove unused drafts."
+          : reason instanceof Error
+            ? reason.message
+            : "Autosave failed.",
+      );
+    } finally {
+      writing.current -= 1;
+    }
+  }, []);
+
+  useEffect(() => {
+    latest.current = draft;
+    if (!draft || draft === saved.current || conflict) return;
+    setSaveState("saving");
+    const timer = setTimeout(() => void save(), 350);
     return () => clearTimeout(timer);
-  }, [draft]);
+  }, [conflict, draft, save]);
+
+  // The last change is still waiting when someone leaves right after typing.
+  useEffect(() => {
+    const leave = () => void save();
+    const visibility = () => {
+      if (document.visibilityState === "hidden") leave();
+    };
+    // Another tab or a sync stored a newer draft, and nothing here is unsaved: show that one.
+    const refresh = () => {
+      if (!store || !latest.current || latest.current !== saved.current) return;
+      void store.drafts
+        .get(latest.current.id)
+        .then((value) => {
+          const stored = migrateDraft(value);
+          if (
+            !stored ||
+            latest.current !== saved.current ||
+            isSameDraft(stored, saved.current)
+          )
+            return;
+          saved.current = stored;
+          setDraft(stored);
+        })
+        .catch(() => undefined);
+    };
+    // Closing the tab doesn't wait for the storage, so ask while something is still on its way there.
+    const ask = (event: BeforeUnloadEvent) => {
+      if (
+        latest.current === saved.current &&
+        !writing.current &&
+        !unapplied.current
+      )
+        return;
+      leave();
+      event.preventDefault();
+    };
+    addEventListener("beforeunload", ask);
+    addEventListener("pagehide", leave);
+    addEventListener("focus", refresh);
+    addEventListener("theoria-sync-change", refresh);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      leave();
+      removeEventListener("beforeunload", ask);
+      removeEventListener("pagehide", leave);
+      removeEventListener("focus", refresh);
+      removeEventListener("theoria-sync-change", refresh);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [save]);
 
   useEffect(() => {
     if (!draft) return;
@@ -1262,23 +1369,50 @@ export function StudioDraftWorkspace({
   useEffect(() => {
     if (!draft || draft.validation.state !== "unchecked") return;
     const timer = setTimeout(() => {
-      void execute("validate", draft).then((result) => {
-        if (result.status === "ok")
-          setDraft((value) => value && acceptValidation(value, result));
-        else if (result.status === "error")
-          setDraft(
-            (value) =>
-              value &&
-              withValidation(value, {
-                state: "invalid",
-                diagnostics: result.diagnostics,
-                checkedAt: new Date().toISOString(),
-              }),
-          );
-      });
+      void execute("validate", draft)
+        .then((result) => setDraft(withResult(draft, result)))
+        .catch(() => undefined);
     }, 700);
     return () => clearTimeout(timer);
   }, [draft, execute]);
+
+  const keepAsCopy = async () => {
+    if (!store || !draft) return;
+    const at = new Date().toISOString();
+    const { publication: _publication, ...rest } = draft;
+    void _publication;
+    try {
+      const copy: PackageDraft = {
+        ...rest,
+        id: asDraftId(crypto.randomUUID()),
+        title: `${draft.title} (this tab’s version)`,
+        createdAt: at,
+        updatedAt: at,
+      };
+      await store.drafts.put(copy);
+      saved.current = latest.current;
+      router.push(`/studio/${encodeURIComponent(copy.id)}`);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "The copy was not saved.",
+      );
+    }
+  };
+
+  const openStored = async () => {
+    const stored = migrateDraft(
+      await store?.drafts.get(draftId as PackageDraft["id"]),
+    );
+    if (!stored) {
+      setError("This draft was deleted. Keep this tab’s version as a copy.");
+      return;
+    }
+    saved.current = stored;
+    setDraft(stored);
+    setSourceDirty(false);
+    setConflict(false);
+    setSaveState("saved");
+  };
 
   const setEditor = (patch: Partial<PackageDraft["editor"]>) =>
     setDraft((value) =>
@@ -1377,23 +1511,14 @@ export function StudioDraftWorkspace({
       );
       if (!discard) return;
       setSourceDirty(false);
-      if (activeFile) setSourceBuffer(fileText(activeFile));
     }
     setEditor({ section });
   };
 
   const validateNow = async () => {
     const result = await execute("validate", draft);
-    if (result.status === "ok") setDraft(acceptValidation(draft, result));
-    else if (result.status === "error")
-      setDraft(
-        withValidation(draft, {
-          state: "invalid",
-          diagnostics: result.diagnostics,
-          checkedAt: new Date().toISOString(),
-        }),
-      );
-    else setError(resultMessage(result));
+    setDraft(withResult(draft, result));
+    if (result.status === "unsupported") setError(resultMessage(result));
   };
 
   const claimDraft = () => {
@@ -1418,25 +1543,7 @@ export function StudioDraftWorkspace({
         },
       ],
     };
-    if (!store) {
-      setDraft(claimed);
-      return;
-    }
-    setSaveState("saving");
-    void store.drafts
-      .put(claimed)
-      .then(() => {
-        setDraft(claimed);
-        setSaveState("saved");
-      })
-      .catch((reason) => {
-        setSaveState("error");
-        setError(
-          reason instanceof Error
-            ? reason.message
-            : "The local draft could not be claimed.",
-        );
-      });
+    setDraft(claimed);
   };
 
   const compile = async (openPreview: boolean) => {
@@ -1491,9 +1598,9 @@ export function StudioDraftWorkspace({
       ...(draft.owner ? { owner: draft.owner } : {}),
       source: { type: "compilation", compilationId },
     });
-    setDraft({
-      ...acceptValidation(draft, result),
-      latestCompilationId: compilationId,
+    setDraft((value) => {
+      const next = withResult(draft, result)(value);
+      return next && { ...next, latestCompilationId: compilationId };
     });
     if (openPreview) setPreviewUrl(`/preview/${encodeURIComponent(localId)}`);
     else download(record.compiledArtifact, `${slug(draft.title)}-compiled.zip`);
@@ -1501,12 +1608,16 @@ export function StudioDraftWorkspace({
 
   const exportSource = async () => {
     const result = await execute("validate", draft);
-    if (result.status === "ok")
-      download(
-        new Blob([result.sourceArchive], { type: "application/zip" }),
-        `${slug(draft.title)}.mcf.zip`,
+    download(
+      result.status === "ok"
+        ? new Blob([result.sourceArchive], { type: "application/zip" })
+        : draftArchive(draft),
+      `${slug(draft.title)}.mcf.zip`,
+    );
+    if (result.status !== "ok")
+      setError(
+        "The file was exported as it is. It still has errors, so other programs may refuse it.",
       );
-    else setError("Resolve validation errors before exporting source.");
   };
 
   const openDiagnostic = (path: string, line?: number) => {
@@ -1514,7 +1625,6 @@ export function StudioDraftWorkspace({
     if (!file || file.kind !== "text") return;
     if (sourceDirty && !confirm("Discard the unapplied source buffer?")) return;
     setSourcePath(path);
-    setSourceBuffer(fileText(file));
     setSourceDirty(false);
     setEditor({ section: "source", selectedPath: path });
     requestAnimationFrame(() => {
@@ -1545,7 +1655,11 @@ export function StudioDraftWorkspace({
           })),
         ),
       );
-      setDraft(next);
+      if (latest.current?.sourceFiles !== draft.sourceFiles)
+        throw new Error(
+          "The draft changed while the files were being read. Add them again.",
+        );
+      setDraft({ ...next, editor: latest.current.editor });
       setAssetMessage(
         `${selected.length} asset${selected.length === 1 ? "" : "s"} added without changing existing files.`,
       );
@@ -1560,13 +1674,16 @@ export function StudioDraftWorkspace({
     setAssetMessage(undefined);
     setError(undefined);
     try {
-      setDraft(
-        await replaceDraftAsset(draft, pkg, assetId, {
-          name: file.name,
-          type: file.type,
-          bytes: await file.arrayBuffer(),
-        }),
-      );
+      const next = await replaceDraftAsset(draft, pkg, assetId, {
+        name: file.name,
+        type: file.type,
+        bytes: await file.arrayBuffer(),
+      });
+      if (latest.current?.sourceFiles !== draft.sourceFiles)
+        throw new Error(
+          "The draft changed while the file was being read. Choose it again.",
+        );
+      setDraft({ ...next, editor: latest.current.editor });
       setAssetMessage(
         `Asset ${assetId} was replaced; its reference is unchanged.`,
       );
@@ -1788,6 +1905,25 @@ export function StudioDraftWorkspace({
             <Button onClick={() => void exportSource()}>Export source</Button>
           </div>
         </header>
+        {conflict ? (
+          <div className="studio-error" role="alert">
+            <p>
+              <strong>This draft was changed somewhere else,</strong> in another
+              tab or by synchronization. Your changes here are not saved yet.
+            </p>
+            <div className="actions">
+              <Button onClick={() => void keepAsCopy()}>
+                Keep mine as a copy
+              </Button>
+              <Button
+                className="button-secondary"
+                onClick={() => void openStored()}
+              >
+                Discard mine and open the other
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {error ? (
           <p className="studio-error" role="alert">
             {error} <button onClick={() => setError(undefined)}>Dismiss</button>
@@ -2026,7 +2162,7 @@ export function StudioDraftWorkspace({
             <header>
               <div>
                 <p className="section-label">Direct MCF source</p>
-                <h2>{sourcePath}</h2>
+                <h2>{activeFile?.path}</h2>
               </div>
               <div className="actions">
                 <Status tone={sourceDirty ? "warning" : "positive"}>
@@ -2035,29 +2171,17 @@ export function StudioDraftWorkspace({
                 <Button
                   disabled={!sourceDirty}
                   onClick={() => {
+                    if (!activeFile) return;
                     const next = updateSourceText(
                       draft,
-                      sourcePath,
+                      activeFile.path,
                       sourceBuffer,
                     );
                     setDraft(next);
                     setSourceDirty(false);
-                    void execute("validate", next).then((result) => {
-                      if (result.status === "ok")
-                        setDraft(
-                          (value) => value && acceptValidation(value, result),
-                        );
-                      else if (result.status === "error")
-                        setDraft(
-                          (value) =>
-                            value &&
-                            withValidation(value, {
-                              state: "invalid",
-                              diagnostics: result.diagnostics,
-                              checkedAt: new Date().toISOString(),
-                            }),
-                        );
-                    });
+                    void execute("validate", next)
+                      .then((result) => setDraft(withResult(next, result)))
+                      .catch(() => undefined);
                   }}
                 >
                   Apply and validate
@@ -2068,7 +2192,7 @@ export function StudioDraftWorkspace({
               <textarea
                 id="source-editor"
                 spellCheck={false}
-                value={sourceBuffer}
+                value={sourceDirty ? sourceBuffer : fileText(activeFile)}
                 onChange={(event) => {
                   setSourceBuffer(event.target.value);
                   setSourceDirty(true);
@@ -2089,8 +2213,10 @@ export function StudioDraftWorkspace({
             onClaim={claimDraft}
             onPublished={async (result, validation) => {
               const at = new Date().toISOString();
-              const next = acceptValidation(draft, validation);
-              const publishedDraft: PackageDraft = {
+              // Editing can go on while the version is being published.
+              const value = latest.current ?? draft;
+              const next = withResult(draft, validation)(value) ?? value;
+              const published: PackageDraft = {
                 ...next,
                 publication: {
                   remotePackageId: result.packageId,
@@ -2110,8 +2236,9 @@ export function StudioDraftWorkspace({
                   },
                 ],
               };
-              await store?.drafts.put(publishedDraft);
-              setDraft(publishedDraft);
+              latest.current = published;
+              setDraft(published);
+              await save();
             }}
           />
         ) : draft.editor.section === "preview" ? (

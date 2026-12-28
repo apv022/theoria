@@ -496,7 +496,7 @@ test("questions keep their places between the paragraphs when a course is edited
   );
 
   // An author moved a place up against the text, removed a question and added one.
-  const [activity] = structuredClone(parsed.lesson.activities) as {
+  const [activity] = structuredClone(parsed.lesson.activities) as unknown as {
     content: string;
     questions: Record<string, unknown>[];
   }[];

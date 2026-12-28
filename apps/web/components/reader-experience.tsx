@@ -1831,6 +1831,13 @@ export function ReaderExperience({
     [course, mode, saver],
   );
 
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    addEventListener("beforeunload", ask);
+    return () => removeEventListener("beforeunload", ask);
+  }, [unsaved]);
+
   // Another tab, or another device through sync, can store newer answers while this page is open.
   const latest = useRef<LearnerProgress>(undefined);
   useEffect(() => {
