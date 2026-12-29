@@ -8,7 +8,9 @@
 --    devices writing at the same moment could otherwise make a third skip a record.
 -- 5. Functions that need an account can't be called without one.
 --
--- The site works with and without this migration, so either can be deployed first.
+-- Deploy the site first. It works with and without this migration; the release before it doesn't
+-- know the new functions and would show "not found" for unlisted packages.
+-- To undo: supabase/rollback/20261228000000_unlisted_privacy_and_sync_order.sql
 
 drop policy "Visible packages or owner can read" on public.packages;
 create policy "Visible packages or owner can read"

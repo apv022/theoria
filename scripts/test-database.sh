@@ -14,9 +14,27 @@ as "$bin/pg_ctl" -D "$work/data" -w -l "$work/log" \
   -o "-c listen_addresses='' -c unix_socket_directories='$work'" start >/dev/null
 sql() { "$bin/psql" -X -q -h "$work" -U postgres -v ON_ERROR_STOP=1 "$@"; }
 sql -f "$root/supabase/tests/local/supabase-stand-in.sql"
-for file in "$root"/supabase/migrations/*.sql; do sql -1 -f "$file"; done
-sql -c "create extension pgtap with schema extensions; alter database postgres set search_path = public, extensions;"
+state() {
+  "$bin/pg_dump" -h "$work" -U postgres --schema-only --no-privileges postgres | grep -v '^\\\(un\)\?restrict'
+}
 failed=0
+for file in "$root"/supabase/migrations/*.sql; do
+  undo="$root/supabase/rollback/$(basename "$file")"
+  if [ -f "$undo" ]; then
+    state >"$work/before"
+    sql -1 -f "$file"
+    sql -1 -f "$undo"
+    if state | diff "$work/before" - >"$work/diff"; then
+      echo "$(basename "$file"): undone without a trace"
+    else
+      failed=1
+      echo "$(basename "$file"): the rollback leaves differences"
+      cat "$work/diff"
+    fi
+  fi
+  sql -1 -f "$file"
+done
+sql -c "create extension pgtap with schema extensions; alter database postgres set search_path = public, extensions;"
 for file in "$root"/supabase/tests/database/*.sql; do
   output=$(sql -At -f "$file" 2>&1) || failed=1
   passed=$(grep -c '^ok ' <<<"$output" || true)
