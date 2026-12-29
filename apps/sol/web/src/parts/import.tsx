@@ -238,6 +238,24 @@ function ImportDialog({
         <progress className="ui-progress" aria-label="Checking" />
       </Dialog>
     );
+  if (
+    plan.diagnostics.some(
+      (problem) => problem.code === "MCF_VERSION_UNSUPPORTED",
+    )
+  )
+    return (
+      <Dialog
+        title="This Theoria can't read it yet"
+        onClose={onClose}
+        footer={<Button onClick={onClose}>Close</Button>}
+      >
+        <p role="alert">
+          <strong>{item.name}</strong> is written in a version of the course
+          format that this Theoria doesn&apos;t know. Update Theoria and try
+          again. Nothing was added.
+        </p>
+      </Dialog>
+    );
   if (!plan.valid) {
     const errors = plan.diagnostics.filter(
       (problem) => problem.severity === "error",

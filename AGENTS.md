@@ -38,3 +38,20 @@ database tests.
 `apps/web` pages and components · `packages/mcf-browser` compiler worker and archives · `packages/reader` rules,
 rendering, search (no React) · `packages/authoring` drafts · `packages/local-store` IndexedDB · `packages/sync` sync and
 backup files · `packages/platform-client` Supabase · `supabase` migrations, rollback, tests.
+
+## The Sol app (`apps/sol`)
+
+Read [apps/sol/README.md](apps/sol/README.md) first. A Go program with a Vite page; no Supabase, no account, no network.
+
+- The page uses `apps/web/components/reader-experience.tsx` and `studio-draft-workspace.tsx` as they are. What differs goes
+  through `ReaderHostContext`, `StudioHostContext` or `apps/sol/web/src/shims`. After changing a shared component run
+  `apps/sol/test/study.mjs` too. `vite.config.ts` stops a build that pulls in Supabase or accounts.
+- The page's own look is `apps/sol/web/src/app.css` on the vendored UI kit. `globals.css` is the website's: a rule for new
+  markup in a shared component is needed in both.
+- The program decides verdicts and completion (`internal/learn`), the page shows the same at once (`packages/reader`).
+  Change both and run `test/rules.mjs`.
+- Every button is an action in `app.json` with a handler in `internal/app/actions.go`. No parameter may be called `person`,
+  `args`, `json`, `dir`, `help`, `dry-run` or `as-agent`: `sol do` keeps those.
+- Records never go into a `shared.*` feed, a log or an address. `test/people.mjs` looks for them on the other side.
+- Stored entries are read by older and newer versions: add fields, don't change or reuse them.
+- Never run the release workflow, and never handle the channel key.

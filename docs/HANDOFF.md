@@ -16,9 +16,31 @@ The one new migration waits for the owner.
 - A new worker takes over by itself when only one tab is open. Otherwise the page asks.
 - A new course version is another record. Answers are only offered (`carryUnchanged`), never copied silently.
 
+## The Sol app
+
+Branch `feature/sol-app`, on top of `audit/hosted` at `9beafe7`. Not pushed, not released. How it works and how to test it:
+[apps/sol/README.md](../apps/sol/README.md).
+
+- Built and tested against Sol 0.3.42 and mcf-go `6cc9d49` (pseudo-version of the public branch `build/compiler`). When
+  mcf-go has a tag, use it.
+- Tested in real Sols on one Linux machine: studying, restart and crash, sharing between people, a second device, install
+  and `sol update --apps` with a test key through a stand-in for github.com, going back, bad packages.
+- Only simulated: Android (Chromium with a touch screen, Android's name and Sol's inset variables). Only built, never run:
+  linux/arm64 and macOS. The release workflow has only been linted.
+- Sol lets no Android phone run an app's program, so a phone opens the page of a computer. If Sol gains apps that come
+  with it (like Notes) or an app is made as an APK with its own page, `internal/` can be used as it is.
+- The studio's checks run in the program: only files it doesn't have are sent, by hash (`/x/missing`, `/x/file`).
+- MCF 1.2 is refused with a message of its own (`MCF_VERSION_UNSUPPORTED`). To let it in: the options of `mcf.Parse` in
+  `internal/pack`, the types in `internal/learn` (figures and steps need no record; new question types need `Usable`),
+  `supportedVersions` in `shims/mcf-browser.ts`, a sandboxed frame for figures (Sol's page policy allows scripts and
+  frames from the app's own address only), then the steps below.
+
+Open: a real Pixel and a real Mac; the kit's own menus don't close with Android's back button (dialogs do); a screen reader
+run; courses are not kept on a phone for reading while the computer is away.
+
 ## The reader, for the Sol app
 
-The Sol app (branch `feature/sol-app`) merged this branch at `8fdb325`. Everything in `packages/reader` is plain TypeScript
+Everything in `packages/reader` is plain TypeScript
 without React, Next.js, storage or network:
 
 - `prepareActivity` → `deliveredQuestions` → `activityParts(activity, delivered)`: text and questions in the order to
@@ -31,9 +53,6 @@ without React, Next.js, storage or network:
 - `carryUnchanged` for a new version; `courseSearchIndex` and `searchCourse` for search.
 - `mergeProgress` in `package-model` joins two copies of the same progress. Use it whenever two pages or devices write.
 
-Changed after `8fdb325`, so worth merging again: `progress.ts` (`carryUnchanged`), `package-model/src/merge-progress.ts`,
-`mcf-browser` (one package at a time, checksums, SVG), `authoring` (places of questions), `local-store` and `sync`,
-the Studio workspace, `library.ts`, the style block at the end of `globals.css`.
 `addressed.tsx`, `sw.js`, `next.config.ts` and `supabase/` matter only to the hosted app.
 
 ## Where MCF 1.2 goes

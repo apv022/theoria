@@ -45,6 +45,25 @@ jobs:
             playwright-report/
             .next/
 
+  sol:
+    name: Sol app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/sol/go.mod
+          cache-dependency-path: apps/sol/go.sum
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm --filter @theoria/sol-web typecheck
+      - run: cd apps/sol && test -z "$(gofmt -l internal main.go)" && go vet ./... && go test -race ./...
+      - run: apps/sol/build.sh 0.0.1 linux/amd64 linux/arm64
+
   supabase:
     name: Supabase database
     runs-on: ubuntu-latest

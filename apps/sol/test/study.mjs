@@ -586,6 +586,11 @@ try {
     const bad = {
       "cut.mcf.zip": cut,
       "flipped.mcf.zip": flipped,
+      "newer.mcf.zip": zipSync(
+        changed(showcase, {
+          "manifest.yaml": (text) => text.replace('mcf: "1.1"', 'mcf: "9.0"'),
+        }),
+      ),
       "text.mcf.zip": new TextEncoder().encode("not an archive"),
       "empty.mcf.zip": zipSync({}),
       "escape.mcf.zip": zipSync({
