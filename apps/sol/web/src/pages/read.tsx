@@ -21,7 +21,7 @@ import {
 } from "../../../../web/components/reader-host";
 import { assetUrl, enc, explain, get, put, readUrl } from "../api";
 import { Learner } from "../learner";
-import { look, setLook } from "../look";
+import { anyFile, look, setLook } from "../look";
 import { useFormulas } from "../parts/formulas";
 import { navigate, useLocation } from "../router";
 import Link from "../shims/next-link";
@@ -325,6 +325,7 @@ function Reading({
         };
         return done;
       },
+      anyFile,
       fileHref: (activity, index) =>
         `/x/handin/${enc(id)}/${enc(activity)}/${index}`,
     }),

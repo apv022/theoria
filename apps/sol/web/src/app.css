@@ -18,6 +18,20 @@
   --ui-boundary: light-dark(#868d83, #737b70);
   --ui-glass: color-mix(in srgb, var(--ui-bg) 80%, transparent);
   --ui-glass-strong: color-mix(in srgb, var(--ui-surface) 97%, transparent);
+  /* Android's WebView knows no safe area, so Sol sets these next to it. */
+  --ui-inset-top: max(env(safe-area-inset-top, 0px), var(--sol-inset-top, 0px));
+  --ui-inset-right: max(
+    env(safe-area-inset-right, 0px),
+    var(--sol-inset-right, 0px)
+  );
+  --ui-inset-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    var(--sol-inset-bottom, 0px)
+  );
+  --ui-inset-left: max(
+    env(safe-area-inset-left, 0px),
+    var(--sol-inset-left, 0px)
+  );
   --serif: Georgia, "Iowan Old Style", "Noto Serif", "DejaVu Serif", serif;
   --read-size: 1.0625rem;
   --read-width: 44rem;

@@ -1172,6 +1172,7 @@ export function StudioDraftWorkspace({
   const { identity } = useAuth();
   const host = useContext(StudioHostContext);
   const router = useRouter();
+  const saveFile = host.saveFile ?? download;
   const engine = useMemo(() => new WorkerMcfEngine(), []);
   const [draft, setDraft] = useState<PackageDraft>();
   const [saveState, setSaveState] = useState<
@@ -1606,12 +1607,12 @@ export function StudioDraftWorkspace({
       return next && { ...next, latestCompilationId: compilationId };
     });
     if (openPreview) setPreviewUrl(`/preview/${encodeURIComponent(localId)}`);
-    else download(record.compiledArtifact, `${slug(draft.title)}-compiled.zip`);
+    else saveFile(record.compiledArtifact, `${slug(draft.title)}-compiled.zip`);
   };
 
   const exportSource = async () => {
     const result = await execute("validate", draft);
-    download(
+    saveFile(
       result.status === "ok"
         ? new Blob([result.sourceArchive], { type: "application/zip" })
         : draftArchive(draft),

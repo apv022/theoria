@@ -6,6 +6,9 @@ export interface Look {
   readonly wide: boolean;
 }
 
+/** Android's WebView gives its file picker only the first type and knows no endings, so nothing is asked for there. */
+export const anyFile = /Android/.test(navigator.userAgent);
+
 /** This page came from another of the person's devices. Sol's own addresses (/_sol/) don't exist here then. */
 export const pairedPhone =
   location.hostname.endsWith(".paired-app.localhost") ||

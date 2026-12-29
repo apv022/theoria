@@ -6,7 +6,34 @@ const tell = () => {
   current = location.pathname + location.search + location.hash;
   for (const listener of listeners) listener();
 };
-addEventListener("popstate", tell);
+
+/** Dialogs on a phone have a place in the history, so the back button closes them and not the page behind them. */
+const overlays: { readonly id: number; readonly close: () => void }[] = [];
+let ids = 0;
+const overlayState = (): number | undefined =>
+  (history.state as { overlay?: number } | null)?.overlay;
+
+/** Returns what to call once the dialog is closed, whichever way. */
+export function openOverlay(close: () => void): () => void {
+  if (!matchMedia("(pointer: coarse)").matches) return () => {};
+  const id = ++ids;
+  overlays.push({ id, close });
+  history.pushState({ overlay: id }, "");
+  return () => {
+    const at = overlays.findIndex((item) => item.id === id);
+    if (at >= 0) overlays.splice(at, 1);
+    if (overlayState() === id) history.back();
+  };
+}
+
+addEventListener("popstate", () => {
+  const top = overlays.at(-1);
+  if (top && overlayState() !== top.id) {
+    overlays.pop();
+    top.close();
+  }
+  tell();
+});
 
 export type Guard = () => boolean;
 let guard: Guard | undefined;
@@ -32,7 +59,11 @@ export function navigate(
   if (!same && guard && !guard()) return;
   const next = url.pathname + url.search + url.hash;
   if (next !== current)
-    history[options.replace ? "replaceState" : "pushState"](null, "", next);
+    history[options.replace || overlayState() ? "replaceState" : "pushState"](
+      null,
+      "",
+      next,
+    );
   tell();
   if (!same && !options.keep) {
     scrollTo(0, 0);

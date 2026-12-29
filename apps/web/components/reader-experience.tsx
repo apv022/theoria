@@ -987,7 +987,11 @@ function AssignmentView({
             <input
               type="file"
               multiple={submission.maximum_files !== 1}
-              accept={submission.accepted_media_types?.join(",")}
+              accept={
+                host.anyFile
+                  ? undefined
+                  : submission.accepted_media_types?.join(",")
+              }
               onChange={(event) => choose([...(event.target.files ?? [])])}
             />
           </label>

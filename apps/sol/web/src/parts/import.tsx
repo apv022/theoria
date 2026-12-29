@@ -8,6 +8,7 @@ import {
   type Plan,
   type Problem,
 } from "../api";
+import { anyFile } from "../look";
 import { navigate } from "../router";
 import { refresh } from "../state";
 import { Button, count, Dialog, say } from "./ui";
@@ -175,7 +176,7 @@ export function useImport() {
       <input
         ref={input}
         type="file"
-        accept=".zip,.mcf.zip,application/zip"
+        accept={anyFile ? undefined : ".zip,.mcf.zip,application/zip"}
         multiple
         hidden
         data-testid="import-file"

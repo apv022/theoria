@@ -26,6 +26,8 @@ export interface ReaderHost {
   readonly afterLesson?: (lesson: ReaderLesson) => ReactNode;
   /** Stores a chosen file. Without it only names and sizes are kept. */
   readonly keepFile?: (file: File) => Promise<HandedInFile>;
+  /** Set where the file picker can't look for more than one type, as in Android's WebView: it then shows every file. */
+  readonly anyFile?: boolean;
   readonly fileHref?: (activityKey: string, index: number) => string;
 }
 

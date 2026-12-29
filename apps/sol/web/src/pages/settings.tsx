@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { act, put } from "../api";
-import { look, pairedPhone, setLook, type Look } from "../look";
+import { anyFile, look, pairedPhone, setLook, type Look } from "../look";
 import { refresh, useApp } from "../state";
 import {
   ask,
@@ -192,7 +192,7 @@ export function Settings() {
         <input
           ref={input}
           type="file"
-          accept=".zip,application/zip"
+          accept={anyFile ? undefined : ".zip,application/zip"}
           hidden
           data-testid="restore-file"
           onChange={(event) => {

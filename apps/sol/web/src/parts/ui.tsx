@@ -1,3 +1,4 @@
+import { openOverlay } from "../router";
 import {
   useEffect,
   useId,
@@ -155,6 +156,9 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const closing = useRef(onClose);
+  closing.current = onClose;
+  useEffect(() => openOverlay(() => closing.current()), []);
   useEffect(() => {
     const dialog = ref.current!;
     const before = document.activeElement as HTMLElement | null;

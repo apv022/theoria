@@ -8,6 +8,7 @@ import {
 import { CompilerReaderPreview } from "../../../../web/components/reader-experience";
 import type { EngineResult } from "../../../../../packages/mcf-browser/src/types";
 import { act, enc, put, request, type DraftRow } from "../api";
+import { anyFile } from "../look";
 import { navigate } from "../router";
 import Link from "../shims/next-link";
 import { drafts } from "../shims/local-store";
@@ -123,7 +124,7 @@ export function Studio() {
       <input
         ref={file}
         type="file"
-        accept=".zip,application/zip"
+        accept={anyFile ? undefined : ".zip,application/zip"}
         hidden
         data-testid="studio-file"
         onChange={(event) => {
@@ -336,6 +337,15 @@ function Preview({ draft, inspect }: StudioPreviewProps) {
 
 const host: StudioHost = {
   Preview,
+  // Through the program, because Android's WebView can't save a file that only the page has.
+  saveFile: (file, name) =>
+    void attempt(async () => {
+      const kept = await put<{ file: string }>("/x/file", file);
+      const link = document.createElement("a");
+      link.href = `/x/bytes/${kept.file}?name=${enc(name)}`;
+      link.download = name;
+      link.click();
+    }),
   panelNames: {
     content: "Content",
     questions: "Questions",

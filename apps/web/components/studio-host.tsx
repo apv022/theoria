@@ -14,6 +14,8 @@ export interface StudioPreviewProps {
 export interface StudioHost {
   /** Shows the draft in the reader without building an artifact first. */
   readonly Preview?: ComponentType<StudioPreviewProps>;
+  /** Gives a file to the person. Without it the browser saves it from the page. */
+  readonly saveFile?: (file: Blob, name: string) => void;
   /** Names for the panels, where another word fits better. */
   readonly panelNames?: Readonly<
     Partial<Record<PackageDraft["editor"]["section"], string>>
