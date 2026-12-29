@@ -125,25 +125,20 @@ test("cached multi-lesson package navigates between lessons offline", async ({
     name: "Sequence evidence and reasoning",
     exact: true,
   });
-  const target = await next.getAttribute("href");
-  expect(target).toBeTruthy();
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
-  await expect
-    .poll(() =>
-      page.evaluate(async (url) => Boolean(await caches.match(url!)), target),
-    )
-    .toBe(true);
   await context.setOffline(true);
   try {
     await next.click();
-    await expect(
-      page.getByRole("heading", {
-        name: "Sequence evidence and reasoning",
-        exact: true,
-      }),
-    ).toBeVisible();
+    const heading = page.getByRole("heading", {
+      name: "Sequence evidence and reasoning",
+      exact: true,
+    });
+    await expect(heading).toBeVisible();
+    // The address of a lesson that was never loaded from the server also opens by itself.
+    await page.reload();
+    await expect(heading).toBeVisible();
   } finally {
     await context.setOffline(false);
   }

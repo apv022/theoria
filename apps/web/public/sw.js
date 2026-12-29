@@ -11,7 +11,7 @@ const PAGES = [
   "/explore",
   "/library",
   "/studio",
-  "/compile",
+  "/studio?tool=compiler",
   "/offline",
   "/read/offline",
   "/studio/offline",
@@ -21,11 +21,26 @@ const FILES = ["/manifest.webmanifest", "/theoria-mark.svg"];
 /** How long a page may take before the stored one is shown. */
 const PATIENCE = 6000;
 
-const keep = async (cache, url) => {
-  if (await cache.match(url)) return undefined;
-  const response = await fetch(url);
-  if (response.ok) await cache.put(url, response.clone());
-  return response;
+const loading = new Map();
+
+/** Stores one file of the build, once, and gives its text for a style sheet. */
+const keep = (cache, path) => {
+  const load = async () => {
+    if (await cache.match(path)) return "";
+    const response = await fetch(path);
+    // The whole body is read in every case: an unread one keeps its connection, and a browser only
+    // has a few for one site.
+    const body = await response.blob();
+    if (response.ok)
+      await cache.put(path, new Response(body, { headers: response.headers }));
+    return path.endsWith(".css") ? body.text() : "";
+  };
+  if (!loading.has(path))
+    loading.set(
+      path,
+      load().finally(() => loading.delete(path)),
+    );
+  return loading.get(path);
 };
 
 /** Stores a page together with the scripts, styles and fonts it names. */
@@ -34,22 +49,23 @@ const keepPage = async (cache, page) => {
     cache: "reload",
     credentials: "omit",
   });
+  const html = await response.text();
   if (!response.ok || response.redirected) return;
-  const html = await response.clone().text();
-  await cache.put(page, response);
+  await cache.put(page, new Response(html, { headers: response.headers }));
+  // The names stand in the page as addresses and, inside its data, as text: "[id]" and "%5Bid%5D".
   const parts = new Set(
-    [...html.matchAll(/static\/(?:chunks|css|media)\/[^"'\\\s)?]+/g)].map(
-      ([path]) => `/_next/${path}`,
+    [...html.matchAll(/static\/(?:chunks|css|media)\/[^"'\\\s?<>]+/g)].map(
+      ([path]) =>
+        `/_next/${path.replaceAll("[", "%5B").replaceAll("]", "%5D")}`,
     ),
   );
   await Promise.all(
     [...parts].map(async (part) => {
-      const file = await keep(cache, part);
-      if (!file || !part.endsWith(".css")) return;
-      const css = await file.text();
+      const css = await keep(cache, part);
       await Promise.all(
         [...css.matchAll(/url\(["']?([^"')]+\.woff2)["']?\)/g)].map(
-          ([, font]) => keep(cache, new URL(font, file.url).pathname),
+          ([, font]) =>
+            keep(cache, new URL(font, self.location.origin + part).pathname),
         ),
       );
     }),
@@ -93,7 +109,7 @@ self.addEventListener("message", (event) => {
       self.clients
         .matchAll({ type: "window", includeUncontrolled: true })
         .then((open) =>
-          open.length > 1
+          open.filter((client) => client.frameType !== "nested").length > 1
             ? event.source?.postMessage({ type: "OTHER_TABS_OPEN" })
             : self.skipWaiting(),
         ),
@@ -116,10 +132,12 @@ self.addEventListener("message", (event) => {
 });
 
 const storedPage = async ({ pathname, searchParams }) => {
+  const compiler = "/studio?tool=compiler";
+  if (pathname === "/compile") return Response.redirect(compiler);
   const cache = await caches.open(CACHE);
   const page =
     pathname === "/studio" && searchParams.get("tool") === "compiler"
-      ? "/compile"
+      ? compiler
       : /^\/(read|studio|preview)\/./.test(pathname)
         ? `/${pathname.split("/")[1]}/offline`
         : pathname;
