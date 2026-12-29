@@ -1,6 +1,6 @@
 // Package learn is what Theoria knows about studying: the shape of a course as the reader needs it, which
 // questions a learner is shown, how a stored answer becomes a verdict, and when an activity, a lesson and a course are
-// done. It has no storage and no network. The browser runs the same rules (packages/reader); the tests compare both.
+// done. It has no storage and no network. The browser runs the same rules (packages/reader); test/rules.mjs compares both.
 package learn
 
 import (

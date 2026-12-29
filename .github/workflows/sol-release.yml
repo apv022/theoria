@@ -1,0 +1,212 @@
+# Builds, tests, signs and publishes Theoria for Sol. It runs only when the owner presses "Run workflow" on master.
+# Agents prepare releases and never start one.
+#
+# Before the first run (docs in apps/sol/README.md):
+#   - environment "sol-release" with the owner as required reviewer, deployments from master only
+#   - in it: secret THEORIA_CHANNEL_KEY_B64 (base64 of the file `sol channel new` made)
+#   - repository variable THEORIA_PUBLISHER (the id `sol channel new` printed)
+name: Release Theoria for Sol
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "New version, like 0.1.0"
+        required: true
+        type: string
+      first:
+        description: "The very first signed release (there is no earlier one to continue)"
+        type: boolean
+        default: false
+      same_data:
+        description: "Reads and writes the same data as the version before, so a paired phone may ask for the update"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sol-release
+  cancel-in-progress: false
+
+env:
+  SOL_COMMIT: d4fded0eeb2a985fa8e53645dfa3acc42c5ee150 # v0.3.42
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'apv022/theoria' && github.ref == 'refs/heads/master' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version }}
+      PUBLISHER: ${{ vars.THEORIA_PUBLISHER }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: apps/sol/go.mod
+          cache: false
+      - name: Check the version and what it continues
+        env:
+          FIRST: ${{ inputs.first }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::The version must look like 1.2.3"; exit 1; }
+          [[ $PUBLISHER =~ ^[a-z2-7]{52}$ ]] || { echo "::error::Set the repository variable THEORIA_PUBLISHER first"; exit 1; }
+          mkdir history
+          last=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName' |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          if [[ -z $last ]]; then
+            [[ $FIRST == true ]] || { echo "::error::There is no release yet. Tick \"first\"."; exit 1; }
+          else
+            [[ $FIRST == false ]] || { echo "::error::$last is there already. A new channel would cut off everyone who has it."; exit 1; }
+            [[ $last != "v$VERSION" && $(printf '%s\n' "$last" "v$VERSION" | sort -V | tail -1) == "v$VERSION" ]] ||
+              { echo "::error::The version must be higher than $last"; exit 1; }
+            [[ $(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name) == "$last" ]] || { echo "::error::$last is not marked as the latest release"; exit 1; }
+            gh release download "$last" --repo "$GITHUB_REPOSITORY" --pattern sol-channel.bin --output history/previous.bin
+            echo "${last#v}" > history/version
+          fi
+      - run: corepack enable && corepack pnpm install --frozen-lockfile
+      - name: Tests
+        run: |
+          corepack pnpm lint
+          corepack pnpm typecheck
+          cd apps/sol
+          (cd web && corepack pnpm typecheck)
+          test -z "$(gofmt -l internal main.go)"
+          go vet ./...
+          go test -race ./...
+      - name: Sol's own tools, at the version the app is built for
+        run: |
+          git clone -q https://github.com/apv022/sol "$RUNNER_TEMP/sol-source"
+          git -C "$RUNNER_TEMP/sol-source" checkout -q "$SOL_COMMIT"
+          cd "$RUNNER_TEMP/sol-source"
+          go build -o "$RUNNER_TEMP/sol" ./cmd/sol
+          go build -o "$RUNNER_TEMP/solpublish" ./cmd/solpublish
+      - name: Build every platform twice, with the same result
+        env:
+          SOLPUBLISH: ${{ runner.temp }}/solpublish
+        run: |
+          apps/sol/release.sh stage "$VERSION" "$PUBLISHER" packages
+          apps/sol/release.sh stage "$VERSION" "$PUBLISHER" again
+          diff -r packages again
+      - name: Study, share and update in a real Sol
+        env:
+          SOL_BIN: ${{ runner.temp }}/sol
+          SOLPUBLISH: ${{ runner.temp }}/solpublish
+        run: |
+          corepack pnpm exec playwright install --with-deps chromium
+          for test in study people update; do node "apps/sol/test/$test.mjs"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: packages
+          path: |
+            packages/*.tar
+            history/*
+            apps/sol/release.sh
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only this job sees the key. It runs Sol's signing tool and no code of Theoria's, no packages from npm and no cache.
+  sign:
+    needs: build
+    environment: sol-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+      PUBLISHER: ${{ vars.THEORIA_PUBLISHER }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: apv022/sol
+          ref: ${{ env.SOL_COMMIT }}
+          persist-credentials: false
+          path: sol
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: sol/go.mod
+          cache: false
+      - run: cd sol && go build -mod=readonly -buildvcs=false -o "$RUNNER_TEMP/solpublish" ./cmd/solpublish
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: packages
+          path: in
+      - name: Sign
+        env:
+          KEY_B64: ${{ secrets.THEORIA_CHANNEL_KEY_B64 }}
+          SAME_DATA: ${{ inputs.same_data }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          encoded=${KEY_B64:?the environment sol-release has no secret THEORIA_CHANNEL_KEY_B64}
+          unset KEY_B64
+          args=(--app theoria --version "$VERSION" --publisher "$PUBLISHER" --repository "$GITHUB_REPOSITORY")
+          for platform in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+            args+=(--artifact "$platform=in/packages/theoria-$platform.tar")
+          done
+          if [[ -f in/history/previous.bin ]]; then
+            args+=(--previous in/history/previous.bin)
+            if [[ $SAME_DATA == true ]]; then args+=(--no-data-change-from "$(cat in/history/version)"); fi
+          else
+            args+=(--first)
+          fi
+          key=$(mktemp "$RUNNER_TEMP/channel.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf %s "$encoded" | base64 -d > "$key"
+          unset encoded
+          "$RUNNER_TEMP/solpublish" sign "${args[@]}" --key "$key" --out sol-channel.bin
+          rm -f -- "$key"
+          "$RUNNER_TEMP/solpublish" verify "${args[@]}" --record sol-channel.bin | tee install.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed
+          path: |
+            sol-channel.bin
+            install.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: packages
+          path: in
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed
+          path: in
+      - name: Publish from a checked draft
+        run: |
+          set -euo pipefail
+          files=(in/packages/theoria-{linux,darwin}-{amd64,arm64}.tar in/sol-channel.bin)
+          {
+            echo "Update an installed Theoria: \`sol update --apps\`"
+            echo
+            echo "First install, one line for your computer. Check the publisher id with the owner some other way first."
+            echo '```sh'
+            grep '^sol app bootstrap' in/install.txt | paste -d '\n' <(grep -o '^After publication.*then on [a-z0-9-]*' in/install.txt | sed 's/.*then on /# /') -
+            echo '```'
+          } > notes.md
+          gh release create "v$VERSION" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Theoria for Sol $VERSION" --notes-file notes.md --draft
+          [[ $(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length') == "${#files[@]}" ]]
+          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest

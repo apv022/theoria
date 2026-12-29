@@ -849,8 +849,25 @@ mark {
 .reader-rich audio {
   inline-size: 100%;
 }
-.reader-rich .table-scroll {
+.reader-rich .table-scroll,
+.rubric-scroll {
+  max-inline-size: 100%;
   overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.reader-rich .table-scroll table {
+  overflow-wrap: normal;
+}
+.reader-rich .table-scroll :is(th, td) {
+  min-inline-size: 5rem;
+}
+.reader-rich figure {
+  margin: 1.2em 0;
+}
+.reader-rich figcaption {
+  margin-block-start: 0.4em;
+  color: var(--ui-muted);
+  font-size: 0.88em;
 }
 .reader-rich table,
 .reader-rubric table {
@@ -879,7 +896,22 @@ mark {
   margin-block: 0.6em;
 }
 .reader-rich .katex {
+  /* Holds the hidden MathML copy, which is positioned and would widen the page. */
+  position: relative;
+  overflow-wrap: normal;
   font-size: 1.12em;
+}
+/* A formula in a sentence that can't be broken (parts/formulas.ts finds them) scrolls in its own box instead of pushing
+   the page sideways. The others stay part of the line, so a full stop never starts the next one. */
+.with-mark {
+  white-space: nowrap;
+}
+.reader-rich .katex[data-wide] {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow: auto hidden;
+  vertical-align: middle;
+  scrollbar-width: none;
 }
 .math-error {
   color: var(--ui-danger);

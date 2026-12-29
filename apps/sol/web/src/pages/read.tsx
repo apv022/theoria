@@ -22,6 +22,7 @@ import {
 import { assetUrl, enc, explain, get, put, readUrl } from "../api";
 import { Learner } from "../learner";
 import { look, setLook } from "../look";
+import { useFormulas } from "../parts/formulas";
 import { navigate, useLocation } from "../router";
 import Link from "../shims/next-link";
 import { useApp } from "../state";
@@ -145,6 +146,7 @@ function Reading({
     [blob],
   );
   useHighlights(progress.notes, lesson.id);
+  useFormulas(lesson.id);
 
   useEffect(() => {
     document.title = `${lesson.title} · ${structure.title} · Theoria`;

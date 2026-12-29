@@ -24,7 +24,7 @@ type Answer struct {
 // Check judges an answer the learner asked about and counts the attempt.
 func (x Answer) Check(a *Activity, q *Question, eval Evaluate) (Answer, Verdict) {
 	v := eval(q.Raw, x.Response)
-	if !v.Complete {
+	if !v.Complete && !answered(q, x.Response, eval) {
 		return x, v
 	}
 	x.Checked = true
