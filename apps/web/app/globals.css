@@ -4341,7 +4341,7 @@ progress::-moz-progress-bar {
   .studio-home,
   .compiler-workspace,
   .org-page {
-    width: min(100% - 0.75rem, 78rem);
+    width: min(100% - 1.5rem, 78rem);
   }
   .library-card,
   .auth-card,
@@ -5795,4 +5795,68 @@ input[type="file"] {
 .assignment-note {
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+/* Calm pages: cards stand apart, activities are sections of one text and not boxes in it. */
+.library-grid {
+  gap: 1.25rem;
+  border: 0;
+  background: none;
+}
+.library-card {
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+.library-card-top {
+  margin-bottom: 0.9rem;
+}
+.library-actions > summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.library-actions > summary::before {
+  content: "▸";
+  width: 1.2em;
+}
+.library-actions[open] > summary::before {
+  content: "▾";
+}
+.reader-activity {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 1.75rem 0 0;
+}
+.reader-activity.complete {
+  border-top-color: var(--sage);
+}
+.reader-lesson > header {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.reader-lesson > header + .reader-activity {
+  margin-top: 1.5rem;
+}
+@media (min-width: 48.01rem) {
+  :root:not([data-study-mode]) .reader-lesson {
+    padding-inline: clamp(1rem, 3vw, 3rem);
+  }
+}
+@media (max-width: 48rem) {
+  .page-wrap {
+    width: min(100% - 2rem, 78rem);
+    margin-inline: auto;
+  }
+  .page-heading.split-heading {
+    gap: 1rem;
+  }
+  .reader-lesson {
+    width: auto;
+    margin-inline: 1rem;
+  }
+}
+:root[data-theme="dark"] .library-progress {
+  background: var(--line);
 }

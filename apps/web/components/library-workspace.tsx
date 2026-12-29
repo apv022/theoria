@@ -503,7 +503,9 @@ export function LibraryWorkspace() {
                       {state?.completedAt
                         ? "Complete"
                         : state
-                          ? `${percentage}%`
+                          ? percentage
+                            ? `${percentage}%`
+                            : "Started"
                           : "Not started"}
                     </Status>
                     <SyncStatus category="library" stableId={entry.packageId} />
