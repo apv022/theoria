@@ -2,7 +2,7 @@
 
 import { slug } from "@theoria/authoring";
 import type { EngineResult } from "@theoria/mcf-browser";
-import type { PackageDraft } from "@theoria/package-model";
+import { mcfCandidate, type PackageDraft } from "@theoria/package-model";
 import {
   PlatformOperationError,
   type AccountIdentity,
@@ -143,6 +143,8 @@ export function StudioPublishingPanel({
           "VALIDATION_REQUIRED",
           "Resolve every validation error before publishing.",
         );
+      const { mcf } = validation.summary.manifest;
+      if (mcf !== "1.1") throw new Error("Export this draft as MCF 1.1 first.");
       const result = await platform.publishing.publish(
         {
           ...(draft.publication
@@ -161,7 +163,7 @@ export function StudioPublishingPanel({
           description: validation.summary.manifest.description ?? "",
           visibility,
           version,
-          mcfVersion: validation.summary.manifest.mcf,
+          mcfVersion: mcf,
           packageKind: validation.summary.manifest.kind,
           sourceChecksum: validation.summary.sourceChecksum,
           manifestSummary: {
@@ -212,6 +214,19 @@ export function StudioPublishingPanel({
         controller.current = null;
       });
   };
+
+  if (draft.mcf === mcfCandidate)
+    return (
+      <section className="studio-form publish-panel">
+        <p className="section-label">Repository publishing</p>
+        <h2>This draft uses the 1.2 candidate</h2>
+        <p>
+          The repository takes finished versions of the format only, because a
+          candidate can still change. Under Export, write it as MCF 1.1 and
+          import that file as a new draft to publish it.
+        </p>
+      </section>
+    );
 
   if (!identity)
     return (

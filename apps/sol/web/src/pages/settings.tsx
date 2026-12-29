@@ -238,7 +238,7 @@ export function Settings() {
               <span className="ui-setting-desc">
                 Running on {state?.me.device || "this device"}
                 {pairedPhone ? ", opened from here" : ""}. Reads courses in MCF
-                1.0 and 1.1 (mcf-go {state?.engine}).
+                1.0, 1.1 and the 1.2 candidate (mcf-go {state?.engine}).
               </span>
             </span>
           </div>

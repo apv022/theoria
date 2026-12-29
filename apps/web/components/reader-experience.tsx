@@ -7,6 +7,8 @@ import {
 } from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
 import {
+  mcfCandidate,
+  mcfVersionName,
   mergeProgress,
   packageId as asPackageId,
   type LearnerProgress,
@@ -19,13 +21,16 @@ import {
   activityKey,
   activityParts,
   assessmentScore,
+  authoredFeedback,
   checkQuestion,
   compatibleProgress,
+  createProgress,
   coursePercent,
   currentReview,
   deliveredQuestions,
   draftAssignment,
   findRubric,
+  hasOwnInput,
   isBookmarked,
   isManual,
   lessonsOf,
@@ -38,6 +43,7 @@ import {
   refreshAllCompletion,
   reviewPoints,
   saveReview,
+  stepQuestion,
   submitAssessment,
   submitAssignment,
   toggleBookmark,
@@ -47,6 +53,8 @@ import {
   type ReaderLesson,
   type ReaderQuestion,
   type ReaderStructure,
+  type ReaderSteps,
+  type StepCheck,
 } from "@theoria/reader";
 import { Button, Status } from "@theoria/ui";
 import Image from "next/image";
@@ -74,6 +82,14 @@ import {
   type HandedInFile,
   type ReaderHost,
 } from "./reader-host";
+import {
+  FigureView,
+  InteractiveInput,
+  LessonFigures,
+  loadFigures,
+  QuestionFigure,
+  StepsView,
+} from "./figures";
 import { SyncStatus } from "./sync-status";
 
 const store =
@@ -416,12 +432,14 @@ function QuestionControl({
   matchingOrder,
   orderingOrder,
   labelId,
+  activity,
   lesson,
   course,
   resolveAsset,
   onChange,
 }: {
   readonly question: ReaderQuestion;
+  readonly activity: ReaderActivity;
   readonly labelId: string;
   readonly state: LearnerQuestionState | undefined;
   readonly matchingOrder: readonly string[] | undefined;
@@ -432,6 +450,19 @@ function QuestionControl({
   readonly onChange: (value: unknown) => void;
 }) {
   const response = state?.response;
+  if (hasOwnInput(question))
+    return (
+      <InteractiveInput
+        question={question}
+        activity={activity}
+        response={response}
+        labelId={labelId}
+        lesson={lesson}
+        course={course}
+        resolveAsset={resolveAsset}
+        onChange={onChange}
+      />
+    );
   if (question.type === "multiple_choice" || question.type === "true_false") {
     const options =
       question.type === "true_false"
@@ -695,6 +726,11 @@ function QuestionView({
     setMessage(result.result.feedback[0]);
   };
   const feedback = message ?? verdictText(question, state, assessment);
+  // What the author has to say about this answer: an open condition, or a typical error.
+  const advice = useMemo(
+    () => (state?.checked ? authoredFeedback(question, state.response) : []),
+    [question, state?.checked, state?.response],
+  );
   const showExplanation =
     state?.checked && (assessment || state.correct !== false || explained);
   const choices =
@@ -730,6 +766,15 @@ function QuestionView({
           resolveAsset={resolveAsset}
         />
       </div>
+      {question.figure && !hasOwnInput(question) ? (
+        <QuestionFigure
+          question={question}
+          activity={activity}
+          lesson={lesson}
+          course={course}
+          resolveAsset={resolveAsset}
+        />
+      ) : null}
       <div
         className="reader-responses"
         {...(choices
@@ -740,6 +785,7 @@ function QuestionView({
       >
         <QuestionControl
           question={question}
+          activity={activity}
           labelId={labelId}
           state={state}
           matchingOrder={progress.matchingOrders[key]}
@@ -818,16 +864,36 @@ function QuestionView({
             {feedback}
           </p>
         ) : null}
-      </div>
-      {question.explanation && state?.checked ? (
-        showExplanation ? (
-          <div className="reader-explanation">
+        {advice.map((source, index) => (
+          <div className="reader-feedback" key={index}>
             <RichContent
-              source={question.explanation}
+              source={source}
               lesson={lesson}
               course={course}
               resolveAsset={resolveAsset}
             />
+          </div>
+        ))}
+      </div>
+      {(question.explanation || question.solution) && state?.checked ? (
+        showExplanation ? (
+          <div className="reader-explanation">
+            {question.solution ? (
+              <>
+                <p>One solution:</p>
+                <pre className="reader-solution" tabIndex={0}>
+                  <code>{question.solution}</code>
+                </pre>
+              </>
+            ) : null}
+            {question.explanation ? (
+              <RichContent
+                source={question.explanation}
+                lesson={lesson}
+                course={course}
+                resolveAsset={resolveAsset}
+              />
+            ) : null}
           </div>
         ) : (
           <Button
@@ -1094,6 +1160,85 @@ function activityLabel(activity: ReaderActivity): string {
   ].join(" · ");
 }
 
+/**
+ * The question of a step. It is answered like any other, but only here: it belongs to no activity,
+ * counts for nothing, and is not stored.
+ */
+function StepCheckView({
+  steps,
+  check,
+  lesson,
+  course,
+  resolveAsset,
+}: {
+  readonly steps: ReaderSteps;
+  readonly check: StepCheck;
+  readonly lesson: ReaderLesson;
+  readonly course: ReaderStructure;
+  readonly resolveAsset: AssetResolver;
+}) {
+  const activity = useMemo<ReaderActivity>(
+    () => ({
+      id: steps.id,
+      type: "practice",
+      content: "",
+      questions: [stepQuestion(lesson, check)],
+    }),
+    [check, lesson, steps.id],
+  );
+  const [progress, setProgress] = useState(
+    () =>
+      prepareActivity(
+        createProgress(asPackageId(`step:${steps.id}`), course.id, course),
+        lesson.id,
+        activity,
+      ).state,
+  );
+  return (
+    <QuestionView
+      question={activity.questions[0]!}
+      number={1}
+      count={1}
+      lesson={lesson}
+      activity={activity}
+      course={course}
+      progress={progress}
+      resolveAsset={resolveAsset}
+      onProgress={setProgress}
+    />
+  );
+}
+
+function StepsPart({
+  steps,
+  lesson,
+  course,
+  resolveAsset,
+}: {
+  readonly steps: ReaderSteps;
+  readonly lesson: ReaderLesson;
+  readonly course: ReaderStructure;
+  readonly resolveAsset: AssetResolver;
+}) {
+  return (
+    <StepsView
+      steps={steps}
+      lesson={lesson}
+      course={course}
+      resolveAsset={resolveAsset}
+      renderCheck={(check) => (
+        <StepCheckView
+          steps={steps}
+          check={check}
+          lesson={lesson}
+          course={course}
+          resolveAsset={resolveAsset}
+        />
+      )}
+    />
+  );
+}
+
 function ActivityView({
   activity,
   lesson,
@@ -1188,6 +1333,22 @@ function ActivityView({
           <RichContent
             key={`text-${index}`}
             source={part.source}
+            lesson={lesson}
+            course={course}
+            resolveAsset={resolveAsset}
+          />
+        ) : part.type === "figure" ? (
+          <FigureView
+            key={`figure-${part.figure.figure.id}`}
+            figure={part.figure}
+            lesson={lesson}
+            course={course}
+            resolveAsset={resolveAsset}
+          />
+        ) : part.type === "steps" ? (
+          <StepsPart
+            key={`steps-${part.steps.id}`}
+            steps={part.steps}
             lesson={lesson}
             course={course}
             resolveAsset={resolveAsset}
@@ -1373,7 +1534,12 @@ function useStudyMode(): readonly [boolean, (on: boolean) => void] {
     if (!study) return;
     document.documentElement.dataset.studyMode = "true";
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") change(false);
+      // Inside a figure or a code editor the key closes something there.
+      if (
+        event.key === "Escape" &&
+        !(event.target as Element).closest?.(".mcf-ui")
+      )
+        change(false);
     };
     const screen = () => {
       if (!document.fullscreenElement) setStudy(false);
@@ -1432,6 +1598,11 @@ export function ReaderCoursePresentation({
       next = markActivityViewed(next, current.id, activity);
     if (next !== progress) onProgress(next);
   }, [current, onProgress, progress]);
+
+  // Kept from the start, so that a later lesson has its figures without a network too.
+  useEffect(() => {
+    if (course.mcf === mcfCandidate) void loadFigures().catch(() => undefined);
+  }, [course.mcf]);
 
   // The outline of a long course opens at the current lesson.
   useEffect(() => {
@@ -1552,7 +1723,7 @@ export function ReaderCoursePresentation({
         <aside className="reader-course-nav">
           <div className="reader-package-title">
             <p>
-              {course.kind} · MCF {course.mcf}
+              {course.kind} · MCF {mcfVersionName(course.mcf)}
             </p>
             <h1>{course.title}</h1>
             <progress
@@ -1637,17 +1808,19 @@ export function ReaderCoursePresentation({
               <Status tone="positive">Lesson complete</Status>
             ) : null}
           </header>
-          {current.activities.map((activity) => (
-            <ActivityView
-              key={`${current.id}:${activity.id}`}
-              activity={activity}
-              lesson={current}
-              course={course}
-              progress={progress}
-              resolveAsset={resolveAsset}
-              onProgress={onProgress}
-            />
-          ))}
+          <LessonFigures key={current.id} lesson={current}>
+            {current.activities.map((activity) => (
+              <ActivityView
+                key={`${current.id}:${activity.id}`}
+                activity={activity}
+                lesson={current}
+                course={course}
+                progress={progress}
+                resolveAsset={resolveAsset}
+                onProgress={onProgress}
+              />
+            ))}
+          </LessonFigures>
           {host.afterLesson?.(current)}
           <nav className="reader-lesson-nav" aria-label="Lesson navigation">
             {lessons[index - 1] ? (

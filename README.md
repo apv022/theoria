@@ -81,7 +81,7 @@ git diff --check
 
 `fixtures/local/`, build output, dependency stores, and verification output are ignored. The
 repository vendors the exact built `mcf-npm` 1.1.0 authority as
-`vendor/mcf-npm-1.1.0.tgz`; no compiler repository is needed at install time and no donor build
+`vendor/mcf-npm-1.2.0-rc.1.tgz`; no compiler repository is needed at install time and no donor build
 scripts run during installation.
 
 ## Repository map

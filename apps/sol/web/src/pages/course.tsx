@@ -21,7 +21,7 @@ import {
 } from "../parts/ui";
 import { removeCourse, restartCourse, rollback } from "../parts/course-actions";
 import { download, editCopy } from "./library";
-import type { LearnerProgress } from "@theoria/package-model";
+import { type LearnerProgress, mcfVersionName } from "@theoria/package-model";
 
 /** What a course is, how far one is, and everything that can be done with it. */
 export function CoursePage({ id }: { readonly id: string }) {
@@ -88,7 +88,10 @@ export function CoursePage({ id }: { readonly id: string }) {
             ["Subjects", course.subjects?.join(", ")],
             ["Licence", course.license],
             ["Version", course.version || "without a number"],
-            ["Format", `MCF ${course.mcf}, ${size(course.size)}`],
+            [
+              "Format",
+              `MCF ${mcfVersionName(course.mcf)}, ${size(course.size)}`,
+            ],
           ].filter((row) => row[1]) as [string, string][])
         : [],
     [course],

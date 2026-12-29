@@ -10,7 +10,13 @@ export type PackageKind =
   | "lesson"
   | "question_bank"
   | "asset_collection";
-export type McfVersion = "1.1";
+/** "1.2-rc.1" is a candidate: a later 1.2 will be another version, never this one under a new name. */
+export type McfVersion = "1.1" | "1.2-rc.1";
+export const mcfVersions: readonly McfVersion[] = ["1.1", "1.2-rc.1"];
+export const mcfCandidate = "1.2-rc.1" satisfies McfVersion;
+/** How a version is named to people. */
+export const mcfVersionName = (version: string): string =>
+  version === mcfCandidate ? "1.2 candidate" : version;
 export type PackageVisibility = "private" | "unlisted" | "public";
 export type ValidationState = "unchecked" | "valid" | "invalid" | "unavailable";
 

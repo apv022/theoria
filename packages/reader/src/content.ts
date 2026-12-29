@@ -1,8 +1,16 @@
-import type { ReaderActivity, ReaderQuestion } from "./model";
+import {
+  readerFigure,
+  type ReaderActivity,
+  type ReaderFigure,
+  type ReaderQuestion,
+  type ReaderSteps,
+} from "./model";
 
 export type ActivityPart =
   | { readonly type: "text"; readonly source: string }
   | { readonly type: "question"; readonly question: ReaderQuestion }
+  | { readonly type: "figure"; readonly figure: ReaderFigure }
+  | { readonly type: "steps"; readonly steps: ReaderSteps }
   /** A question from a question bank that isn't part of this package. */
   | {
       readonly type: "missing-question";
@@ -23,6 +31,61 @@ const linkDefinition = /^ {0,3}\[[^\]\n]+\]:[ \t]*\S.*$/gm;
 export function activityParts(
   activity: ReaderActivity,
   delivered: readonly ReaderQuestion[] = activity.questions,
+): readonly ActivityPart[] {
+  const parts = activity.blocks
+    ? blockParts(activity, delivered)
+    : markedParts(activity, delivered);
+  // A reference link can be defined below a question that now splits the text.
+  const definitions = activity.content.match(linkDefinition)?.join("\n");
+  return definitions && parts.filter((part) => part.type === "text").length > 1
+    ? parts.map((part) =>
+        part.type === "text"
+          ? { ...part, source: `${part.source}\n\n${definitions}` }
+          : part,
+      )
+    : parts;
+}
+
+/** MCF 1.2: the parser already gives the parts in order. */
+function blockParts(
+  activity: ReaderActivity,
+  delivered: readonly ReaderQuestion[],
+): readonly ActivityPart[] {
+  const chosen = new Set(delivered.map((question) => question.id));
+  const waiting = [...delivered];
+  const parts = (activity.blocks ?? []).flatMap((block): ActivityPart[] => {
+    switch (block.kind) {
+      case "markdown":
+        return block.content.trim()
+          ? [{ type: "text", source: block.content }]
+          : [];
+      case "question":
+        return chosen.has(block.id) && waiting.length
+          ? [{ type: "question", question: waiting.shift()! }]
+          : [];
+      case "question_ref":
+        return [
+          {
+            type: "missing-question",
+            bank: block.bank,
+            question: block.question,
+          },
+        ];
+      case "figure":
+        return [{ type: "figure", figure: readerFigure(block) }];
+      case "steps":
+        return [{ type: "steps", steps: block.steps }];
+    }
+  });
+  return [
+    ...parts,
+    ...waiting.map((question) => ({ type: "question" as const, question })),
+  ];
+}
+
+function markedParts(
+  activity: ReaderActivity,
+  delivered: readonly ReaderQuestion[],
 ): readonly ActivityPart[] {
   const chosen = new Set(delivered.map((question) => question.id));
   const authored = new Set(activity.questions.map((question) => question.id));
@@ -62,14 +125,5 @@ export function activityParts(
   }
   flush();
   for (const question of waiting) parts.push({ type: "question", question });
-
-  // A reference link can be defined below a question that now splits the text.
-  const definitions = activity.content.match(linkDefinition)?.join("\n");
-  return definitions && parts.filter((part) => part.type === "text").length > 1
-    ? parts.map((part) =>
-        part.type === "text"
-          ? { ...part, source: `${part.source}\n\n${definitions}` }
-          : part,
-      )
-    : parts;
+  return parts;
 }

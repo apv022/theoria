@@ -21,7 +21,7 @@ export function useFormulas(lesson: string): void {
         const wide: Element[] = [];
         const followed: [Element, Text, number][] = [];
         for (const formula of root.querySelectorAll<HTMLElement>(
-          ":not(.katex-display, .with-mark) > .katex:not([data-wide])",
+          ":not(.katex-display, .with-mark) > .katex:not([data-wide], .mcf-figure *)",
         )) {
           const parts = [...formula.querySelectorAll<HTMLElement>(".base")];
           const next = formula.nextSibling;

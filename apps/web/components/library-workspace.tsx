@@ -5,6 +5,7 @@ import { IndexedDbLocalStore } from "@theoria/local-store";
 import {
   type LearnerProgress,
   type LibraryEntry,
+  mcfVersionName,
 } from "@theoria/package-model";
 import { localPackageId, toReaderStructure } from "@theoria/reader";
 import { Button, LinkButton, Notice, Status } from "@theoria/ui";
@@ -511,8 +512,8 @@ export function LibraryWorkspace() {
                     <SyncStatus category="library" stableId={entry.packageId} />
                   </div>
                   <p>
-                    {entry.packageKind} · Format {entry.mcfVersion} · v
-                    {entry.version}
+                    {entry.packageKind} · Format{" "}
+                    {mcfVersionName(entry.mcfVersion)} · v{entry.version}
                   </p>
                   <h2>{entry.title}</h2>
                   <div className="library-progress" aria-hidden="true">

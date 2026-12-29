@@ -2,7 +2,7 @@
 
 ## Semantic authority
 
-The vendored `vendor/mcf-npm-1.1.0.tgz` is produced from current
+The vendored `vendor/mcf-npm-1.2.0-rc.1.tgz` is produced from current
 `/home/apv/mcf-npm` built output with lifecycle scripts disabled. Its source paths of interest are:
 
 - `src/package.ts`: manifest-first version dispatch and validation result;

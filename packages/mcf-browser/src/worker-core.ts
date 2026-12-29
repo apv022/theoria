@@ -1,8 +1,13 @@
-import type {
-  ValidationDiagnostic,
-  ValidationSummary,
+import {
+  mcfCandidate,
+  mcfVersions,
+  mcfVersionName,
+  type ValidationDiagnostic,
+  type ValidationSummary,
 } from "@theoria/package-model";
-import type { Diagnostic } from "mcf-npm/model";
+import { downlevel } from "mcf-npm/downlevel";
+import { parseCsv } from "mcf-npm/interactive";
+import type { Diagnostic, McfPackage } from "mcf-npm/model";
 import { validatePackage } from "mcf-npm/package";
 import {
   ArchiveSecurityError,
@@ -13,13 +18,19 @@ import {
 import { compileLearnerPackage, countPackage } from "./compiler";
 import { packageManifestFromMcf } from "./manifest";
 import type {
+  EngineOperation,
   EngineProgress,
   EngineResult,
   PackageInput,
   ReaderPackage,
 } from "./types";
 import { isLearnerRenderable } from "./types";
-import { clearVirtualFiles, mountVirtualFiles, type VirtualFile } from "./vfs";
+import {
+  clearVirtualFiles,
+  mountVirtualFiles,
+  readVirtualText,
+  type VirtualFile,
+} from "./vfs";
 
 const buffer = (bytes: Uint8Array): ArrayBuffer =>
   bytes.buffer.slice(
@@ -48,9 +59,8 @@ const convertDiagnostic = (value: Diagnostic): ValidationDiagnostic => ({
 
 export { packageManifestFromMcf };
 
-export const supportedMcfVersion = "1.1" as const;
-export const mcf10DeprecationMessage =
-  "MCF 1.0 is no longer supported. Theoria currently supports MCF 1.1.";
+const supported = `MCF ${mcfVersions.map(mcfVersionName).join(" and the ")}`;
+export const mcf10DeprecationMessage = `MCF 1.0 is no longer supported. Theoria currently supports ${supported}.`;
 
 const declaredMcfVersion = (
   files: readonly VirtualFile[],
@@ -66,15 +76,15 @@ const declaredMcfVersion = (
 export const unsupportedMcfVersionReason = (
   version: string,
 ): string | undefined =>
-  version === supportedMcfVersion
+  mcfVersions.some((known) => known === version)
     ? undefined
     : version === "1.0"
       ? mcf10DeprecationMessage
-      : `MCF ${version} is not supported. Theoria currently supports MCF ${supportedMcfVersion}.`;
+      : `MCF ${version} is not supported. Theoria currently supports ${supported}.`;
 
 const unsupportedVersionResult = (
   requestId: string,
-  operation: "inspect" | "validate" | "compile",
+  operation: EngineOperation,
   inputName: string,
   version: string,
 ): EngineResult => {
@@ -99,12 +109,50 @@ const unsupportedVersionResult = (
 const progress = (
   callback: (value: EngineProgress) => void,
   requestId: string,
-  operation: "inspect" | "validate" | "compile",
+  operation: EngineOperation,
   phase: EngineProgress["phase"],
   completed: number,
   message: string,
 ): void =>
   callback({ requestId, operation, phase, completed, total: 100, message });
+
+/**
+ * Puts the rows of a figure's data files next to the figure, as the program of the Sol app does, so
+ * that a figure can be computed without the package.
+ */
+function addFigureRows(value: McfPackage): void {
+  const file = (source: string) =>
+    source.startsWith("asset:")
+      ? (value.assets ?? []).find((asset) => asset.id === source.slice(6))!
+          .source
+      : source;
+  for (const lesson of lessonsOf(value))
+    for (const activity of lesson.activities)
+      for (const block of activity.blocks ?? []) {
+        if (block.kind !== "figure") continue;
+        const read = (block.figure.datasets ?? []).filter(
+          (data) => data.source,
+        );
+        if (read.length)
+          Object.assign(block, {
+            datasets: Object.fromEntries(
+              read.map(({ id, source, columns }) => [
+                id,
+                parseCsv(readVirtualText(`/package/${file(source!)}`), columns),
+              ]),
+            ),
+          });
+      }
+}
+
+const lessonsOf = (value: McfPackage) =>
+  value.kind === "course"
+    ? value.chapters.flatMap((chapter) => chapter.lessons)
+    : value.kind === "module"
+      ? value.lessons
+      : value.kind === "lesson"
+        ? [value.lesson]
+        : [];
 
 let previous: Promise<unknown> = Promise.resolve();
 
@@ -122,7 +170,7 @@ export function executeEngineRequest(
 
 async function execute(
   requestId: string,
-  operation: "inspect" | "validate" | "compile",
+  operation: EngineOperation,
   input: PackageInput,
   onProgress: (value: EngineProgress) => void,
   isCancelled: () => boolean = () => false,
@@ -154,7 +202,7 @@ async function execute(
       sourceArchive = createDeterministicArchive(files);
     }
     const declaredVersion = declaredMcfVersion(files);
-    if (declaredVersion && declaredVersion !== supportedMcfVersion) {
+    if (declaredVersion && unsupportedMcfVersionReason(declaredVersion)) {
       return unsupportedVersionResult(
         requestId,
         operation,
@@ -183,6 +231,7 @@ async function execute(
       return { requestId, operation, status: "error", diagnostics };
     }
     if (isCancelled()) return { requestId, operation, status: "cancelled" };
+    addFigureRows(result.package);
     const counts = countPackage(result.package);
     const summary = {
       manifest: packageManifestFromMcf(result.package as ReaderPackage),
@@ -192,6 +241,25 @@ async function execute(
       sourceChecksum: await checksum(sourceArchive),
       sourceSize: sourceArchive.byteLength,
     };
+    let older: Extract<EngineResult, { status: "ok" }>["downlevel"] | undefined;
+    if (operation === "downlevel") {
+      if (result.package.mcf !== mcfCandidate)
+        return {
+          requestId,
+          operation,
+          status: "unsupported",
+          reason: `Only the ${mcfVersionName(mcfCandidate)} can be written as MCF 1.1.`,
+          diagnostics,
+        };
+      const written = await downlevel("/package");
+      older = {
+        files: [...written.files].map(([path, bytes]) => ({
+          path,
+          bytes: buffer(bytes),
+        })),
+        report: written.report,
+      };
+    }
     let compiledArtifact: ArrayBuffer | undefined;
     if (operation === "compile") {
       if (!isLearnerRenderable(result.package.kind)) {
@@ -211,7 +279,17 @@ async function execute(
         70,
         "Rendering learner package",
       );
-      const artifact = compileLearnerPackage(result.package, files);
+      // The compiled page has no figures. The 1.1 form of a candidate package keeps all its text.
+      let page = result.package;
+      let pageFiles = files;
+      if (page.mcf === mcfCandidate) {
+        pageFiles = [...(await downlevel("/package")).files].map(
+          ([path, bytes]) => ({ path, bytes }),
+        );
+        mountVirtualFiles(pageFiles);
+        page = (await validatePackage("/package")).package!;
+      }
+      const artifact = compileLearnerPackage(page, pageFiles);
       compiledArtifact = buffer(artifact);
       progress(
         onProgress,
@@ -236,6 +314,7 @@ async function execute(
       validation,
       diagnostics,
       sourceArchive: buffer(sourceArchive),
+      ...(older ? { downlevel: older } : {}),
       ...(compiledArtifact === undefined ? {} : { compiledArtifact }),
     };
   } catch (error) {

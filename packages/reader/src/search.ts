@@ -1,6 +1,11 @@
 import { activityParts } from "./content";
 import { foldCase } from "./evaluation";
-import { lessonsOf, type ReaderStructure } from "./model";
+import {
+  lessonsOf,
+  type ReaderFigure,
+  type ReaderSteps,
+  type ReaderStructure,
+} from "./model";
 
 export interface CourseSearchEntry {
   readonly lessonId: string;
@@ -40,6 +45,31 @@ const plainText = (source: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
+const figureText = ({ figure }: ReaderFigure): string =>
+  [
+    figure.title,
+    figure.description,
+    figure.caption,
+    figure.fallback?.text,
+    ...figure.views.flatMap((view) => [view.title, view.description]),
+  ]
+    .filter((text) => typeof text === "string")
+    .join("\n");
+
+const stepsText = (steps: ReaderSteps): string =>
+  [
+    steps.title,
+    steps.introduction,
+    ...steps.steps.flatMap((step) => [
+      step.title,
+      step.content,
+      step.check?.prompt,
+    ]),
+    steps.conclusion,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
 /** The text of a course for searching. Answers, hints and feedback stay out: search can't spoil them. */
 export function courseSearchIndex(
   course: ReaderStructure,
@@ -59,13 +89,17 @@ export function courseSearchIndex(
       const body = activityParts(activity).map((part) =>
         part.type === "text"
           ? part.source
-          : part.type === "question"
-            ? [
-                part.question.prompt,
-                ...(part.question.options ?? []).map((item) => item.text),
-                ...(part.question.premises ?? []).map((item) => item.text),
-              ].join("\n")
-            : "",
+          : part.type === "figure"
+            ? figureText(part.figure)
+            : part.type === "steps"
+              ? stepsText(part.steps)
+              : part.type === "question"
+                ? [
+                    part.question.prompt,
+                    ...(part.question.options ?? []).map((item) => item.text),
+                    ...(part.question.premises ?? []).map((item) => item.text),
+                  ].join("\n")
+                : "",
       );
       add({
         lessonId: lesson.id,

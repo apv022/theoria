@@ -17,6 +17,7 @@ import {
 import { IndexedDbLocalStore } from "@theoria/local-store";
 import {
   draftId,
+  mcfVersionName,
   type PackageDraft,
   type PackageKind,
 } from "@theoria/package-model";
@@ -384,7 +385,7 @@ export function StudioDashboard() {
                     {draft.validation.state}
                   </Status>
                   <span>
-                    {draft.kind} · MCF {draft.mcf}
+                    {draft.kind} · MCF {mcfVersionName(draft.mcf)}
                   </span>
                   <SyncStatus category="draft" stableId={draft.id} />
                 </div>

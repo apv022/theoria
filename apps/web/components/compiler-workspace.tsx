@@ -8,9 +8,11 @@ import {
   type PackageInput,
 } from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
-import type {
-  CompilationRecord,
-  ValidationDiagnostic,
+import {
+  type CompilationRecord,
+  mcfVersionName,
+  mcfVersions,
+  type ValidationDiagnostic,
 } from "@theoria/package-model";
 import Link from "next/link";
 import { isQuotaError } from "../lib/library";
@@ -119,7 +121,7 @@ export function CompilerWorkspace() {
     void engine.initialize().then((state) => {
       setEngineStatus(
         state.status === "ready"
-          ? "Worker ready · MCF 1.1"
+          ? `Worker ready · MCF ${mcfVersions.map(mcfVersionName).join(" and ")}`
           : state.status === "unsupported" || state.status === "fatal"
             ? state.status === "unsupported"
               ? state.reason
@@ -498,7 +500,7 @@ export function CompilerWorkspace() {
                 <div>
                   <span>Format</span>
                   <strong>
-                    MCF {result.summary.manifest.mcf} ·{" "}
+                    MCF {mcfVersionName(result.summary.manifest.mcf)} ·{" "}
                     {result.summary.manifest.kind}
                   </strong>
                 </div>
@@ -648,7 +650,7 @@ export function CompilerWorkspace() {
                   <strong>{record.identity.title}</strong>
                   <span>
                     {new Date(record.createdAt).toLocaleString()} · MCF{" "}
-                    {record.mcfVersion}
+                    {mcfVersionName(record.mcfVersion)}
                   </span>
                 </div>
                 <Button

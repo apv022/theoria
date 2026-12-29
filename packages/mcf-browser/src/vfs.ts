@@ -68,3 +68,19 @@ export function realVirtualPath(path: string): string {
   virtualStat(path);
   return normalize(path);
 }
+
+/** The entries of a folder, as `readdir` with `withFileTypes` gives them. */
+export function readVirtualFolder(path: string) {
+  const prefix = `${normalize(path)}/`;
+  const names = new Map<string, boolean>();
+  for (const key of files.keys()) {
+    if (!key.startsWith(prefix)) continue;
+    const [name, ...rest] = key.slice(prefix.length).split("/");
+    names.set(name!, rest.length > 0);
+  }
+  return [...names].map(([name, folder]) => ({
+    name,
+    isDirectory: () => folder,
+    isFile: () => !folder,
+  }));
+}

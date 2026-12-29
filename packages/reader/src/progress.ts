@@ -12,13 +12,16 @@ import {
   earnedPoints,
   evaluateQuestion,
   evaluateResponse,
+  hasOwnInput,
   isManual,
   isScored,
   responseComplete,
+  responseShapeFits,
 } from "./evaluation";
 import {
   activityKey,
   lessonsOf,
+  questionFigure,
   questionKey,
   type ReaderActivity,
   type ReaderLesson,
@@ -70,6 +73,11 @@ export function responseFits(
   response: unknown,
 ): boolean {
   if (response === undefined || response === null) return false;
+  // A blank or half written answer still fits; one for another shape or another figure doesn't.
+  if (hasOwnInput(question))
+    return question.type === "expression" || question.type === "code"
+      ? typeof response === "string"
+      : responseShapeFits(question, response);
   const has = (items: readonly { readonly id: string }[] | undefined) =>
     new Set((items ?? []).map((item) => item.id));
   switch (question.type) {
@@ -240,6 +248,7 @@ export function carryUnchanged(
         found.set(key, {
           type,
           questions,
+          figures: questions.map(questionFigure),
           submission,
           passing_score,
           rubric,
@@ -248,7 +257,11 @@ export function carryUnchanged(
           task: type === "assignment" ? activity.content : undefined,
         });
         for (const question of questions)
-          found.set(questionKey(lesson.id, activity.id, question.id), question);
+          found.set(questionKey(lesson.id, activity.id, question.id), {
+            question,
+            // What a figure question asks is in its figure.
+            figure: questionFigure(question),
+          });
       }
     return found;
   };

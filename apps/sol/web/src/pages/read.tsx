@@ -105,7 +105,8 @@ export function Read({ id }: { readonly id: string }) {
 const editable = (target: EventTarget | null): boolean =>
   target instanceof Element &&
   target.closest(
-    "input, textarea, select, [contenteditable], dialog, [role=menu]",
+    // Figures use the arrow keys for their own points and views.
+    "input, textarea, select, [contenteditable], dialog, [role=menu], .mcf-ui",
   ) !== null;
 
 const shortcuts: readonly (readonly [string, string])[] = [
@@ -221,7 +222,7 @@ function Reading({
     const step = (direction: 1 | -1) => {
       const parts = [
         ...document.querySelectorAll<HTMLElement>(
-          ".reader-activity, .reader-question",
+          ".reader-activity, .reader-question, .reader-activity > .reader-figure",
         ),
       ];
       const line = innerHeight * 0.25;

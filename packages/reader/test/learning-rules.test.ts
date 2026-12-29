@@ -165,7 +165,9 @@ test("questions keep their places between the paragraphs", () => {
         ? part.question.id
         : part.type === "text"
           ? part.source.split("\n")[0]
-          : `${part.bank}/${part.question}`,
+          : part.type === "missing-question"
+            ? `${part.bank}/${part.question}`
+            : part.type,
     );
   assert.deepEqual(shape(), [
     "Before [one].",

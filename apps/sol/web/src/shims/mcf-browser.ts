@@ -2,6 +2,7 @@
  * The package engine the shared components expect, with the Theoria program doing the work. Only bytes it doesn't have
  * yet are sent, so checking a draft after every pause in typing stays cheap, also from a phone.
  */
+import { mcfVersions } from "@theoria/package-model";
 import { packageManifestFromMcf } from "../../../../../packages/mcf-browser/src/manifest";
 import {
   createDeterministicArchive,
@@ -180,7 +181,10 @@ async function execute(
 
 /** Named as the shared components know it. There is no worker: the program answers. */
 export class WorkerMcfEngine implements BrowserMcfEngine {
-  state: BrowserEngineState = { status: "ready", supportedVersions: ["1.1"] };
+  state: BrowserEngineState = {
+    status: "ready",
+    supportedVersions: mcfVersions,
+  };
   private readonly cancelled = new Set<string>();
 
   initialize(): Promise<BrowserEngineState> {

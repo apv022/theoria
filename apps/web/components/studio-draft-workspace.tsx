@@ -48,8 +48,9 @@ import {
 } from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
 import {
-  draftId as asDraftId,
   type CompilationRecord,
+  draftId as asDraftId,
+  mcfVersionName,
   type PackageDraft,
   type ValidationDiagnostic,
 } from "@theoria/package-model";
@@ -1710,7 +1711,7 @@ export function StudioDraftWorkspace({
         ) : null}
         <strong>{draft.title}</strong>
         <p>
-          {draft.kind} · MCF {draft.mcf}
+          {draft.kind} · MCF {mcfVersionName(draft.mcf)}
         </p>
         {pkg ? (
           <nav aria-label="Package content tree">

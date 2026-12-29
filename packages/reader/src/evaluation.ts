@@ -1,4 +1,12 @@
-import type { ReaderActivity, ReaderQuestion } from "./model";
+import {
+  evaluateResponse as judge,
+  type ResponseResult,
+} from "mcf-npm/evaluate";
+import {
+  questionFigure,
+  type ReaderActivity,
+  type ReaderQuestion,
+} from "./model";
 
 export interface EvaluationResult {
   readonly complete: boolean;
@@ -47,16 +55,65 @@ export const foldCase = (value: string): string =>
     .toLowerCase()
     .replace(/\u03c2/gu, "\u03c3");
 
+/** The question types of MCF 1.2. Their inputs belong to the runtime for figures, their rules to mcf-npm. */
+const newTypes = new Set<string>([
+  "expression",
+  "matrix",
+  "manipulative",
+  "observation",
+  "code",
+]);
+export const hasOwnInput = (question: ReaderQuestion): boolean =>
+  newTypes.has(question.type);
+
+const judged = (
+  question: ReaderQuestion,
+  response: unknown,
+): ResponseResult => {
+  const figure = questionFigure(question);
+  return judge(question, response, {
+    ...(figure ? { figure: figure.figure } : {}),
+    ...(figure?.rows ? { rows: figure.rows } : {}),
+  });
+};
+
+/** Whether a stored matrix, table or figure setting can be read for this question. */
+export function responseShapeFits(
+  question: ReaderQuestion,
+  response: unknown,
+): boolean {
+  if (question.type !== "matrix")
+    return judged(question, response).status !== "invalid";
+  // An entry can be half typed.
+  const answer = question.answer as readonly (readonly unknown[])[];
+  return (
+    Array.isArray(response) &&
+    response.length === answer.length &&
+    response.every(
+      (row) =>
+        Array.isArray(row) &&
+        row.length === answer[0]!.length &&
+        row.every(
+          (entry) =>
+            entry === null || ["string", "number"].includes(typeof entry),
+        ),
+    )
+  );
+}
+
 /** Whether an automatic verdict counts towards a score. */
 export const isScored = (question: ReaderQuestion): boolean =>
   question.type !== "essay" &&
   question.type !== "open_response" &&
+  question.type !== "observation" &&
+  question.type !== "code" &&
   (question.evaluation === undefined || question.evaluation === "automatic");
 
 /** Whether a person has to judge the answer. */
 export const isManual = (question: ReaderQuestion): boolean =>
   question.evaluation === "manual" ||
-  (question.evaluation === undefined && question.type === "essay");
+  (question.evaluation === undefined &&
+    (question.type === "essay" || question.type === "code"));
 
 /** Section 13.1: the mode an activity has when its author left it out. */
 export function activityEvaluation(
@@ -76,6 +133,19 @@ export function responseComplete(
   question: ReaderQuestion,
   value: unknown,
 ): boolean {
+  if (hasOwnInput(question)) {
+    const { status } = judged(question, value);
+    return (
+      status !== "unanswered" &&
+      status !== "invalid" &&
+      status !== "incomplete" &&
+      // Half a matrix can be scored, but it is not an answer yet.
+      !(
+        question.type === "matrix" &&
+        (value as unknown[][]).some((row) => row.includes(null))
+      )
+    );
+  }
   switch (question.type) {
     case "multiple_choice":
     case "true_false":
@@ -140,6 +210,10 @@ export function evaluateQuestion(
   if (!responseComplete(question, response)) return false;
   if (question.evaluation === "manual" || question.evaluation === "ungraded")
     return null;
+  if (hasOwnInput(question)) {
+    const { fraction } = judged(question, response);
+    return fraction === null ? null : fraction === 1;
+  }
   switch (question.type) {
     case "multiple_select":
       return (
@@ -202,6 +276,8 @@ export function earnedPoints(
   response: unknown,
 ): number {
   if (!responseComplete(question, response)) return 0;
+  if (hasOwnInput(question))
+    return (judged(question, response).fraction ?? 0) * question.points;
   if (
     question.type === "multiple_choice" &&
     question.options?.some((option) => option.weight !== undefined)
@@ -295,8 +371,57 @@ const missingResponse = (
     return "Enter a number, for example 1250, 0.5 or 2e3. Leave out commas.";
   if (question.type === "matching") return "Match every item first.";
   if (question.type === "ordering") return "Move the items into order first.";
+  if (question.type === "manipulative")
+    return "Change something in the figure first.";
+  if (question.type === "observation") {
+    const rows = question.minimum_rows ?? 1;
+    return `Fill in at least ${rows} complete row${rows === 1 ? "" : "s"} first.`;
+  }
+  if (question.type === "matrix" && response !== undefined && response !== null)
+    return (
+      judged(question, response).message ?? "Fill in every entry of the table."
+    );
+  if (question.type === "expression")
+    return judged(question, response).message ?? "Type an expression first.";
+  if (question.type === "code")
+    return question.evaluation === "completion"
+      ? "Change the given code first."
+      : "Write your code first.";
   return "Add a response first.";
 };
+
+/**
+ * The author's feedback for this answer: what is still open in a figure, or the typical error it
+ * shows. Never changes the score.
+ */
+export function authoredFeedback(
+  question: ReaderQuestion,
+  response: unknown,
+): readonly string[] {
+  if (!responseComplete(question, response)) return [];
+  if (hasOwnInput(question)) return judged(question, response).feedback;
+  if (
+    !question.feedback_cases ||
+    evaluateQuestion(question, response) !== false ||
+    // An answer in another unit is not one of these errors.
+    (question.type === "numeric" &&
+      (parseNumber(response)?.unit ?? question.unit) !== question.unit)
+  )
+    return [];
+  const rest = { ...question };
+  delete rest.answers;
+  const found = question.feedback_cases.find((item) =>
+    evaluateQuestion(
+      {
+        ...rest,
+        answer: item.answer,
+        ...(item.tolerance === undefined ? {} : { tolerance: item.tolerance }),
+      },
+      response,
+    ),
+  );
+  return found ? [found.feedback] : [];
+}
 
 export function evaluateResponse(
   question: ReaderQuestion,
