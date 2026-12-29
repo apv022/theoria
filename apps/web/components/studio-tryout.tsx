@@ -98,6 +98,18 @@ function lessonOnly(
   } as unknown as AuthoringPackage;
 }
 
+/** The parser orders the fields of an object its own way, and says how a question is evaluated. */
+const asParsed = (_key: string, value: unknown): unknown =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.entries(value)
+          .filter(
+            ([name, item]) => name !== "evaluation" || item !== "automatic",
+          )
+          .sort(([a], [b]) => (a < b ? -1 : 1)),
+      )
+    : value;
+
 export function StudioTryout({
   draft,
   pkg,
@@ -130,7 +142,19 @@ export function StudioTryout({
   );
   // The same content is the same figure: what was set in it stays while something else changes.
   const content = useMemo(
-    () => JSON.stringify(only && [authoringLessons(only)[0]?.activities, part]),
+    () =>
+      JSON.stringify(
+        only && [
+          authoringLessons(only)[0]?.activities.map((activity) => [
+            activity.questions,
+            activity.blocks?.filter(
+              ({ kind }) => kind === "figure" || kind === "steps",
+            ),
+          ]),
+          part,
+        ],
+        asParsed,
+      ),
     [only, part],
   );
   const [stable, setStable] = useState({ content, only, pictures });

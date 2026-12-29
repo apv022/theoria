@@ -19,6 +19,7 @@ import {
   moveBlock,
   newSteps,
   pathAt,
+  questionIds,
   readBlockSource,
   removeBlock,
   updateBlock,
@@ -409,6 +410,7 @@ export default function StudioFigures({
               ) : (
                 <StepsForm
                   steps={block.steps}
+                  questions={questionIds(lesson)}
                   figures={figures}
                   onChange={setValue}
                 />

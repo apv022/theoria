@@ -38,10 +38,13 @@ const checkTypes: readonly AuthoringQuestionType[] = [
 
 function Check({
   check,
+  taken,
   figures,
   onChange,
 }: {
   readonly check: Data | undefined;
+  /** Ids of the questions of this lesson. */
+  readonly taken: readonly string[];
   readonly figures: readonly Figure[];
   readonly onChange: (check: unknown) => void;
 }) {
@@ -64,7 +67,7 @@ function Check({
             points: _points,
             required: _required,
             ...made
-          } = newQuestion(type as AuthoringQuestionType, [], settable);
+          } = newQuestion(type as AuthoringQuestionType, taken, settable);
           void _points;
           void _required;
           onChange({
@@ -112,9 +115,12 @@ function Check({
 /** A worked example: its steps, and what each one shows or asks. */
 export function StepsForm({
   steps,
+  questions,
   figures,
   onChange,
 }: {
+  /** Ids of the questions of this lesson. */
+  readonly questions: readonly string[];
   readonly steps: Steps;
   readonly figures: readonly Figure[];
   readonly onChange: (steps: Steps) => void;
@@ -231,6 +237,7 @@ export function StepsForm({
               ) : null}
               <Check
                 check={item.check as Data | undefined}
+                taken={questions}
                 figures={figures}
                 onChange={(check) => change({ check })}
               />

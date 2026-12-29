@@ -219,6 +219,19 @@ export const figuresOf = (
     block.kind === "figure" ? [block.figure] : [],
   );
 
+/** Ids of questions count for the whole lesson, and those of the questions in steps as well. */
+export const questionIds = (lesson: AuthoringLesson | undefined): string[] =>
+  (lesson?.activities ?? []).flatMap((activity) => [
+    ...activity.questions.map((question) => question.id),
+    ...(activity.blocks ?? []).flatMap((block) =>
+      block.kind === "steps"
+        ? block.steps.steps.flatMap((step) =>
+            step.check ? [step.check.id] : [],
+          )
+        : [],
+    ),
+  ]);
+
 const withId = (block: FigureOrSteps, id: string): FigureOrSteps =>
   block.kind === "figure"
     ? { kind: "figure", figure: { ...block.figure, id } }
@@ -322,9 +335,6 @@ export function withFreshIds(
   lesson: AuthoringLesson,
   copy: AuthoringLesson["activities"][number],
 ): AuthoringLesson["activities"][number] {
-  const questions = lesson.activities.flatMap((activity) =>
-    activity.questions.map((question) => question.id),
-  );
   const blocks = blocksOf(lesson).map(({ block }) => blockId(block));
   let { content } = copy;
   const figures = new Map<string, string>();
@@ -337,16 +347,7 @@ export function withFreshIds(
     );
     return next;
   };
-  const checks = lesson.activities.flatMap((activity) =>
-    (activity.blocks ?? []).flatMap((block) =>
-      block.kind === "steps"
-        ? block.steps.steps.flatMap((step) =>
-            step.check ? [step.check.id] : [],
-          )
-        : [],
-    ),
-  );
-  const taken = [...questions, ...checks];
+  const taken = questionIds(lesson);
   const fresh = (copy.blocks ?? []).map((block) => {
     if (!isBlock(block)) return block;
     const id = blockId(block);

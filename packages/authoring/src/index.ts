@@ -21,6 +21,7 @@ import { Scalar, stringify } from "yaml";
 import {
   blockSource,
   fenced,
+  questionIds,
   firstCheck,
   withFreshIds,
   type Block,
@@ -1398,11 +1399,7 @@ export function addQuestion(
   const lesson = authoringLessons(pkg).find((item) => item.id === lessonId);
   const activity = lesson?.activities.find((item) => item.id === activityId);
   if (!activity) throw new Error("Select an activity first.");
-  const question = newQuestion(
-    type,
-    activity.questions.map((item) => item.id),
-    figure,
-  );
+  const question = newQuestion(type, questionIds(lesson), figure);
   return {
     package: updateActivity(pkg, lessonId, activityId, (value) => ({
       ...value,

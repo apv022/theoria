@@ -6023,6 +6023,25 @@ input[type="file"] {
 .studio-figures-head {
   margin-bottom: 0;
 }
+.studio-form :is(input, textarea, select) {
+  font-size: 0.95rem;
+  font-weight: 400;
+}
+.studio-form .field small {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+/* The problems of a figure stand in its form, so it gets the room of the list. */
+@media (min-width: 64rem) {
+  .creation-workspace:has(.studio-figure-editor) {
+    grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  }
+  .creation-workspace:has(.studio-figure-editor) .validation-rail {
+    position: static;
+    grid-column: 2;
+    height: auto;
+  }
+}
 .studio-figure-editor {
   display: grid;
   gap: 1rem;

@@ -43,6 +43,7 @@ function Shell({
   readonly wide?: boolean;
   readonly children: (attributes: {
     readonly "aria-invalid": boolean | undefined;
+    readonly "aria-labelledby": string;
     readonly "aria-describedby": string | undefined;
   }) => ReactNode;
 }) {
@@ -50,8 +51,10 @@ function Shell({
   const problems = useProblems(path);
   return (
     <label className={`field${wide ? " field-wide" : ""}`}>
-      <span>{label}</span>
+      <span id={`${id}l`}>{label}</span>
       {children({
+        // Without the hint, which is the description.
+        "aria-labelledby": `${id}l`,
         "aria-invalid": problems.length ? true : undefined,
         "aria-describedby": problems.length || hint ? id : undefined,
       })}
