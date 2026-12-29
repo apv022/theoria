@@ -1226,7 +1226,7 @@ function OlderReport({
                 <tr>
                   <th>What</th>
                   <th>Where</th>
-                  <th>What happens to it</th>
+                  <th>What is lost</th>
                 </tr>
               </thead>
               <tbody>

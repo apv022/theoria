@@ -379,7 +379,7 @@ test("rejects an MCF 1.0 package directory without creating a draft", async ({
     .setInputFiles(mcf10Fixture);
   await expect(
     page.getByText(
-      "MCF 1.0 is no longer supported. Theoria currently supports MCF 1.1.",
+      "MCF 1.0 is no longer supported. Theoria currently supports MCF 1.1 and the 1.2 candidate.",
     ),
   ).toBeVisible();
   await expect(page.locator(".draft-card")).toHaveCount(0);
