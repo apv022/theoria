@@ -244,15 +244,27 @@ function ImportDialog({
     return (
       <Dialog
         wide
-        title="This course has mistakes in it"
+        title={
+          plan.diagnostics.some((problem) => problem.file === item.name)
+            ? "This file can't be opened"
+            : "This course has mistakes in it"
+        }
         onClose={onClose}
         footer={<Button onClick={onClose}>Close</Button>}
       >
-        <p role="alert">
-          <strong>{item.name}</strong> has {count(errors, "mistake")}, so
-          nothing was added. Whoever wrote it can fix{" "}
-          {errors === 1 ? "it" : "them"} with this list.
-        </p>
+        {plan.diagnostics.some((problem) => problem.file === item.name) ? (
+          <p role="alert">
+            <strong>{item.name}</strong> isn&apos;t a course file, or it was
+            damaged on the way here. Nothing was added. Getting the file again
+            may help.
+          </p>
+        ) : (
+          <p role="alert">
+            <strong>{item.name}</strong> has {count(errors, "mistake")}, so
+            nothing was added. Whoever wrote it can fix{" "}
+            {errors === 1 ? "it" : "them"} with this list.
+          </p>
+        )}
         <Problems list={plan.diagnostics} />
       </Dialog>
     );

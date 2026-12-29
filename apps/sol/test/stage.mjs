@@ -128,9 +128,13 @@ export function startSols() {
         await d.sol("app", "install", from);
         return d.open();
       },
+      /** The address that opens the page, as soon as the program answers. */
       open: () =>
         until(
-          () => d.sol("open", "--print", "theoria"),
+          async () => {
+            await d.do("library");
+            return d.sol("open", "--print", "theoria");
+          },
           `${name}: Theoria did not start`,
           40000,
         ),

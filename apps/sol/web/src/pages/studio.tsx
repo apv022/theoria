@@ -156,18 +156,7 @@ export function Studio() {
             ))}
         </ul>
       ) : (
-        <Empty
-          title="No drafts yet"
-          actions={
-            <Button
-              variant="primary"
-              icon="plus"
-              onClick={() => setCreating(true)}
-            >
-              New course
-            </Button>
-          }
-        >
+        <Empty title="No drafts yet">
           Start a new course, or open one from your library with “Edit a copy in
           the studio”.
         </Empty>

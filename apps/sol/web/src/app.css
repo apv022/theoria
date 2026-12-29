@@ -17,7 +17,7 @@
   --ui-border: light-dark(#dfe0d8, #2f342e);
   --ui-boundary: light-dark(#868d83, #737b70);
   --ui-glass: color-mix(in srgb, var(--ui-bg) 80%, transparent);
-  --ui-glass-strong: color-mix(in srgb, var(--ui-surface) 92%, transparent);
+  --ui-glass-strong: color-mix(in srgb, var(--ui-surface) 97%, transparent);
   --serif: Georgia, "Iowan Old Style", "Noto Serif", "DejaVu Serif", serif;
   --read-size: 1.0625rem;
   --read-width: 44rem;
@@ -89,6 +89,10 @@ mark {
 .page h2 {
   font-size: var(--ui-p-size-xl);
   margin-block-end: var(--ui-p-space-3);
+}
+.page .ui-settings-title {
+  font: 650 var(--ui-p-size-sm) / 1.4 var(--ui-font);
+  margin-block-end: var(--ui-p-space-2);
 }
 .up {
   display: inline-flex;
@@ -397,6 +401,24 @@ mark {
 }
 .search-group h2 {
   font-size: var(--ui-p-size-lg);
+}
+@media (max-width: 47.99rem) {
+  .page:has(.about-course) > .ui-page-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--ui-p-space-2);
+  }
+  .page:has(.about-course) > .ui-page-head h1 {
+    font-size: var(--ui-p-size-2xl, 1.625rem);
+  }
+  /* A course has many lessons, so its button comes before them. */
+  .about-course > aside {
+    order: -1;
+  }
+  .about-course > aside > .cover,
+  .about-course > aside > .ui-dl {
+    display: none;
+  }
 }
 .shortcuts > div {
   align-items: center;
@@ -819,8 +841,9 @@ mark {
   margin-inline: auto;
   border-radius: var(--ui-p-radius-sm);
 }
-:root[data-ui-theme="dark"] .reader-rich img[src*=".svg"] {
-  background: #fff;
+/* Drawings are made for white paper. */
+.reader-rich img[src*=".svg"] {
+  background: light-dark(transparent, #fff);
 }
 .reader-rich audio {
   inline-size: 100%;

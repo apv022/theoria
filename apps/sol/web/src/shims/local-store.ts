@@ -5,10 +5,10 @@
 import { draftFromResult } from "@theoria/authoring";
 import {
   draftId,
-  type DraftId,
   type DraftSourceFile,
   type PackageDraft,
 } from "@theoria/package-model";
+import type { DraftStore } from "@theoria/local-store";
 import { ApiError, enc, get, request, type DraftRow } from "../api";
 import { act } from "../api";
 import { keepFiles, WorkerMcfEngine } from "./mcf-browser";
@@ -33,8 +33,13 @@ interface StoredDraft {
   readonly original?: string;
 }
 
-// The revision this page's copy came from. A draft that moved on elsewhere is not overwritten.
+// What the program calls the state a page's copy came from. The copy itself is known by its time and number, so a copy
+// that was read later and not shown can't let an older one overwrite it.
 const revisions = new Map<string, number>();
+/** The newest state of each draft that this page read or wrote. */
+const heads = new Map<string, number>();
+const copyOf = (draft: PackageDraft): string =>
+  `${draft.id} ${draft.updatedAt} ${draft.revision}`;
 const originals = new Map<string, string>();
 
 const bytes = async (sum: string): Promise<ArrayBuffer> =>
@@ -68,10 +73,18 @@ async function open(id: string): Promise<PackageDraft | undefined> {
       }
     }),
   );
-  revisions.set(id, stored.revision);
+  const known = (draft: PackageDraft): PackageDraft => {
+    revisions.set(copyOf(draft), stored.revision);
+    heads.set(id, stored.revision);
+    return draft;
+  };
   if (stored.original) originals.set(id, stored.original);
   if (stored.doc)
-    return { ...stored.doc, id: draftId(id), sourceFiles } as PackageDraft;
+    return known({
+      ...stored.doc,
+      id: draftId(id),
+      sourceFiles,
+    } as PackageDraft);
   // Written by an action (sol do) and never opened here.
   const result = await new WorkerMcfEngine().execute({
     type: "request",
@@ -79,16 +92,23 @@ async function open(id: string): Promise<PackageDraft | undefined> {
     operation: "inspect",
     input: { type: "directory", name: stored.title, files: sourceFiles },
   });
-  if (result.status === "ok")
-    return { ...draftFromResult(result, { id, imported: true }), sourceFiles };
+  // The same every time it is read, so the studio sees when it changed.
   const at = new Date(stored.updated).toISOString();
-  return {
+  const createdAt = new Date(stored.created).toISOString();
+  if (result.status === "ok")
+    return known({
+      ...draftFromResult(result, { id, imported: true }),
+      sourceFiles,
+      createdAt,
+      updatedAt: at,
+    });
+  return known({
     schema: 1,
     id: draftId(id),
     title: stored.title,
     kind: stored.kind,
     mcf: "1.1",
-    createdAt: new Date(stored.created).toISOString(),
+    createdAt,
     updatedAt: at,
     revision: 0,
     sourceFiles,
@@ -101,12 +121,16 @@ async function open(id: string): Promise<PackageDraft | undefined> {
       diagnostics: result.status === "cancelled" ? [] : result.diagnostics,
       checkedAt: at,
     },
-  };
+  });
 }
 
 let writing: Promise<unknown> = Promise.resolve();
 
-async function save(draft: PackageDraft): Promise<void> {
+/** Stores a draft and answers whether it did: not when it moved on from `base` meanwhile. */
+async function save(
+  draft: PackageDraft,
+  base: number | undefined,
+): Promise<boolean> {
   const { sourceFiles, originalSourceArchive, ...doc } = draft;
   const kept = await keepFiles(sourceFiles);
   let original = originals.get(draft.id);
@@ -117,9 +141,8 @@ async function save(draft: PackageDraft): Promise<void> {
     original = sent[0]!.sha256;
     originals.set(draft.id, original);
   }
-  const revision = revisions.get(draft.id);
   const response = await request(
-    `/x/drafts/${enc(draft.id)}${revision === undefined ? "" : `?revision=${revision}`}`,
+    `/x/drafts/${enc(draft.id)}${base === undefined ? "" : `?revision=${base}`}`,
     {
       method: "PUT",
       body: JSON.stringify({
@@ -140,28 +163,45 @@ async function save(draft: PackageDraft): Promise<void> {
       }),
     },
   ).catch((reason: unknown) => {
-    if (reason instanceof ApiError && reason.code === "conflict")
-      throw new Error(
-        "This draft was changed somewhere else, so this change was not saved. Copy what you need and open the draft again.",
-      );
+    if (reason instanceof ApiError && reason.code === "conflict") return;
     throw reason;
   });
-  const saved = (await response.json()) as { revision: number };
-  revisions.set(draft.id, saved.revision);
+  if (!response) return false;
+  const { revision } = (await response.json()) as { revision: number };
+  // Every copy this page made its change on is now part of what is stored.
+  if (base !== undefined)
+    for (const [copy, value] of revisions)
+      if (value === base && copy.startsWith(`${draft.id} `))
+        revisions.set(copy, revision);
+  revisions.set(copyOf(draft), revision);
+  heads.set(draft.id, revision);
+  return true;
 }
+
+/** One after the other: two saves on their way at once would look like two places changing the draft. */
+const queued = <T>(run: () => Promise<T>): Promise<T> => {
+  const next = writing.then(run);
+  writing = next.catch(() => {});
+  return next;
+};
 
 export const drafts = {
   list: () => act<DraftRow[]>("draft.list"),
-  get: (id: DraftId) => open(id),
-  /** One after the other: two saves on their way at once would look like two places changing the draft. */
-  put: (draft: PackageDraft): Promise<void> => {
-    const next = writing.then(() => save(draft));
-    writing = next.catch(() => {});
-    return next;
-  },
-  delete: async (id: DraftId) => {
+  get: (id) => open(id),
+  put: (draft) =>
+    queued(async () => {
+      if (!(await save(draft, heads.get(draft.id))))
+        throw new Error(
+          "This draft was changed somewhere else, so this change was not saved. Copy what you need and open the draft again.",
+        );
+    }),
+  putIfUnchanged: (draft, known) =>
+    queued(() => save(draft, revisions.get(copyOf(known)) ?? 0)),
+  delete: async (id) => {
     await act("draft.remove", { draft: id });
   },
+} satisfies Omit<DraftStore, "list"> & {
+  list(): Promise<readonly DraftRow[]>;
 };
 
 /** Named as the shared components know it. */

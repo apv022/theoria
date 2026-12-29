@@ -260,7 +260,7 @@ func (s *Store) saveLocal(d *Draft) error {
 }
 
 // SaveDraft stores a working copy. revision is the one the change was made on: if the draft moved on meanwhile, it fails
-// with conflict and changes nothing. Pass a negative revision for a new draft or to save regardless.
+// with conflict and changes nothing, also when it was deleted. Pass a negative revision for a new draft or to save regardless.
 func (s *Store) SaveDraft(ctx context.Context, d Draft, revision int64) (*Draft, error) {
 	if !draftID.MatchString(d.ID) {
 		return nil, sol.Errorf("bad_request", "bad draft id")
@@ -284,6 +284,8 @@ func (s *Store) SaveDraft(ctx context.Context, d Draft, revision int64) (*Draft,
 			return nil, sol.Errorf("conflict", "this draft was changed somewhere else")
 		}
 		d.Base, d.Created, d.Revision = old.Base, old.Created, old.Revision+1
+	} else if revision > 0 {
+		return nil, sol.Errorf("conflict", "this draft was deleted meanwhile")
 	} else {
 		d.Revision = 1
 	}
