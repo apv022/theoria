@@ -13,9 +13,7 @@
   "dependencies": {
     "@theoria/mcf-browser": "workspace:*",
     "@theoria/package-model": "workspace:*",
+    "mcf-npm": "file:../../vendor/mcf-npm-1.2.0-rc.1.tgz",
     "yaml": "2.9.0"
-  },
-  "devDependencies": {
-    "mcf-npm": "file:../../vendor/mcf-npm-1.2.0-rc.1.tgz"
   }
 }

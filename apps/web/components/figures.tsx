@@ -340,18 +340,14 @@ const hasFigure = (activity: ReaderActivity, id: string): boolean =>
  * doesn't change an answer.
  */
 const usesNeighbour = (
-  lesson: ReaderLesson,
   activity: ReaderActivity,
   question: ReaderQuestion,
 ): boolean =>
   hasFigure(activity, question.figure!) &&
   (question.type !== "manipulative" ||
-    lesson.activities
-      .flatMap((item) => item.questions)
-      .filter(
-        (item) =>
-          item.type === "manipulative" && item.figure === question.figure,
-      ).length === 1);
+    activity.questions.filter(
+      (item) => item.type === "manipulative" && item.figure === question.figure,
+    ).length === 1);
 
 /** The input of a question type of MCF 1.2, with the figure that it needs. */
 export function InteractiveInput({
@@ -373,7 +369,7 @@ export function InteractiveInput({
   const [own, setOwn] = useState<FigureHandle>();
   const id = question.figure;
   const figure = id ? lessonFigures(place.lesson).get(id) : undefined;
-  const neighbour = figure && usesNeighbour(place.lesson, activity, question);
+  const neighbour = figure && usesNeighbour(activity, question);
   const handle = neighbour ? handles[id!] : own;
   return (
     <div className="reader-own-input">
@@ -421,7 +417,7 @@ export function QuestionFigure({
   const tools = useTools(place);
   const [open, setOpen] = useState(false);
   const figure = lessonFigures(place.lesson).get(question.figure!);
-  if (!figure || usesNeighbour(place.lesson, activity, question)) return null;
+  if (!figure || usesNeighbour(activity, question)) return null;
   return (
     <details
       className="question-figure"

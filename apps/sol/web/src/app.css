@@ -1730,3 +1730,104 @@ button.note-quote {
     display: block;
   }
 }
+
+/* Figures, worked examples and the question types of MCF 1.2. Their own look comes with the runtime
+   (mcf-npm/figures.css); here it gets the kit's colours. Sol's scheme sets no attribute the runtime
+   knows, so both halves of its checked palette are repeated here. */
+:root .mcf-ui {
+  --mcf-surface: var(--ui-surface);
+  --mcf-panel: var(--ui-surface-2);
+  --mcf-ink: var(--ui-text);
+  --mcf-ink-soft: var(--ui-muted);
+  --mcf-muted: light-dark(#7a828c, #868e99);
+  --mcf-grid: var(--ui-border);
+  --mcf-rule: var(--ui-border);
+  --mcf-axis: var(--ui-boundary);
+  --mcf-accent: var(--ui-accent);
+  --mcf-on-accent: var(--ui-on-accent);
+  --mcf-fault: var(--ui-danger);
+  --mcf-series-1: light-dark(#2563c9, #4a93f0);
+  --mcf-series-2: light-dark(#c2500a, #e8783a);
+  --mcf-series-3: light-dark(#00866b, #16ad93);
+  --mcf-series-4: light-dark(#6a4ce2, #9887ef);
+  --mcf-series-5: light-dark(#c02a86, #e25a9c);
+  --mcf-series-6: light-dark(#8a6d00, #c69512);
+  --mcf-font-code: var(--ui-font-mono);
+  --mcf-radius: var(--ui-radius-group);
+}
+:root:root .mcf-ui.mcf-ui {
+  color-scheme: inherit;
+}
+.reader-figure {
+  margin-block: var(--ui-p-space-5);
+  scroll-margin-block-start: var(--reader-top, 1rem);
+}
+.reader-figure .mcf-ui.mcf-figure,
+.reader-figure .mcf-ui.mcf-steps {
+  margin: 0;
+}
+.reader-figure:focus:not(:focus-visible) {
+  outline: none;
+}
+.reader-figure .mcf-panel {
+  top: var(--reader-top, 1rem) !important;
+}
+.reader-own-input > .question-figure,
+.reader-question > .question-figure {
+  margin-block: var(--ui-p-space-3);
+}
+.question-figure > summary {
+  min-block-size: var(--ui-touch, 2.75rem);
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  color: var(--ui-accent);
+  cursor: pointer;
+}
+.question-figure > summary::before {
+  content: "▸";
+}
+.question-figure[open] > summary::before {
+  content: "▾";
+}
+.question-figure > .reader-figure {
+  margin-block: 0;
+}
+.reader-solution {
+  overflow-x: auto;
+  padding: var(--ui-p-space-3) var(--ui-p-space-4);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface-3);
+  font: 0.9em/1.5 var(--ui-font-mono);
+  tab-size: 4;
+}
+.static-figure {
+  padding: var(--ui-p-space-4);
+  border-radius: var(--ui-radius-group);
+  background: var(--ui-surface);
+  box-shadow: 0 0 0 1px var(--ui-border);
+}
+.static-figure > * + * {
+  margin-block-start: var(--ui-p-space-3);
+}
+.static-figure-title {
+  font-weight: 650;
+}
+.static-figure img {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+/* A question's own figure stands in the question's card already. */
+.question-figure .mcf-ui.mcf-figure {
+  padding: 0;
+  border: 0;
+}
+.question-figure + * .mcf-input-manipulative .mcf-button,
+.question-figure + .mcf-input-manipulative .mcf-button {
+  display: none;
+}
+@media print {
+  details.question-figure:not([open]) {
+    display: none;
+  }
+}

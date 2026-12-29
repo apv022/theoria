@@ -5915,3 +5915,103 @@ input[type="file"] {
   margin-bottom: 0.6rem;
   line-height: 1.15;
 }
+
+/* Figures, worked examples and the question types of MCF 1.2. Their own look comes with the runtime
+   (mcf-npm/figures.css); here it gets this site's colours. The series keep the runtime's palette,
+   which was checked for contrast and for colour blindness. */
+:root {
+  --mcf-surface: var(--surface);
+  --mcf-panel: var(--surface-subtle);
+  --mcf-ink: var(--ink);
+  --mcf-ink-soft: var(--muted);
+  --mcf-rule: var(--line);
+  --mcf-accent: var(--sage);
+  --mcf-on-accent: var(--button-ink);
+  --mcf-fault: var(--danger);
+  --mcf-font-code: var(--mono);
+  --mcf-radius: var(--radius-md);
+}
+.reader-figure {
+  margin: 1.75rem 0;
+  scroll-margin-top: calc(var(--app-header-height, 0rem) + 1rem);
+}
+.reader-figure .mcf-ui.mcf-figure,
+.reader-figure .mcf-ui.mcf-steps {
+  margin: 0;
+}
+.reader-figure:focus {
+  outline: none;
+}
+.reader-figure:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 4px;
+  border-radius: var(--radius-md);
+}
+.reader-figure .mcf-panel {
+  top: calc(var(--app-header-height, 0rem) + 1rem) !important;
+}
+.mcf-ui .reader-rich > :first-child,
+.mcf-ui.reader-rich > :first-child {
+  margin-top: 0;
+}
+.mcf-ui .reader-rich > :last-child {
+  margin-bottom: 0;
+}
+.reader-own-input > .question-figure,
+.reader-question > .question-figure {
+  margin: 1rem 0;
+}
+.question-figure > summary {
+  padding: 0.6rem 0;
+  color: var(--sage);
+  font-weight: 600;
+  cursor: pointer;
+}
+.question-figure > summary p {
+  display: inline;
+}
+.question-figure > .reader-figure {
+  margin: 0.5rem 0 0;
+}
+.mcf-step-check .reader-question {
+  margin-top: 1rem;
+}
+.reader-solution {
+  overflow-x: auto;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--code-surface);
+  color: var(--code-ink);
+  font: 0.85rem/1.5 var(--mono);
+  tab-size: 4;
+}
+.question-verdict .reader-feedback + .reader-feedback {
+  margin-top: 0.5rem;
+}
+.static-figure {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.static-figure-title {
+  font-weight: 650;
+}
+.static-figure img {
+  max-width: 100%;
+  height: auto;
+}
+/* A question's own figure stands in the question's card already. */
+.question-figure .mcf-ui.mcf-figure {
+  padding: 0;
+  border: 0;
+}
+.question-figure + * .mcf-input-manipulative .mcf-button,
+.question-figure + .mcf-input-manipulative .mcf-button {
+  display: none;
+}
+@media print {
+  details.question-figure:not([open]) {
+    display: none;
+  }
+}

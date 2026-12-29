@@ -130,6 +130,7 @@ export interface DraftSourceFile {
 export interface DraftEditorState {
   readonly section:
     | "content"
+    | "figures"
     | "questions"
     | "assets"
     | "metadata"
@@ -137,6 +138,8 @@ export interface DraftEditorState {
     | "preview"
     | "publish";
   readonly selectedPath?: string;
+  /** A figure or a worked example of the selected lesson. */
+  readonly selectedBlockId?: string;
   readonly selectedChapterId?: string;
   readonly selectedLessonId?: string;
   readonly selectedActivityId?: string;
