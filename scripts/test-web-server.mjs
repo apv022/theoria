@@ -119,6 +119,11 @@ const visiblePackage = (value, user) =>
     value.visibility === "unlisted" ||
     value.owner_id === user?.id);
 
+/** What a list from the API holds: an unlisted package has to be asked for by its address. */
+const listedPackage = (value, user) =>
+  visiblePackage(value, user) &&
+  (value.visibility !== "unlisted" || value.owner_id === user?.id);
+
 const repositoryRow = (packageValue, version, profile, totalCount) => ({
   package_id: packageValue.id,
   owner_id: packageValue.owner_id,
@@ -151,7 +156,8 @@ const repositoryRow = (packageValue, version, profile, totalCount) => ({
 
 const repositoryValues = () =>
   [...packages.values()].flatMap((packageValue) => {
-    if (packageValue.deleted_at || packageValue.visibility !== "public") return [];
+    if (packageValue.deleted_at || packageValue.visibility !== "public")
+      return [];
     const version = packageVersions.get(packageValue.latest_version_id);
     const profile = profiles.get(packageValue.owner_id);
     return version && profile ? [{ packageValue, version, profile }] : [];
@@ -239,16 +245,22 @@ const server = createServer(async (request, response) => {
     return json(response, 200, Object.fromEntries(requestCounts));
   if (url.pathname === "/__test/repository-state") {
     const slug = url.searchParams.get("slug");
-    const value = [...packages.values()].find((candidate) => candidate.slug === slug);
+    const value = [...packages.values()].find(
+      (candidate) => candidate.slug === slug,
+    );
     const versions = value
-      ? [...packageVersions.values()].filter((candidate) => candidate.package_id === value.id)
+      ? [...packageVersions.values()].filter(
+          (candidate) => candidate.package_id === value.id,
+        )
       : [];
     const sourcePaths = versions.map((version) => version.source_storage_path);
     return json(response, value ? 200 : 404, {
       package: value ?? null,
       versions,
       stars: value
-        ? [...packageStars.values()].filter((star) => star.packageId === value.id)
+        ? [...packageStars.values()].filter(
+            (star) => star.packageId === value.id,
+          )
         : [],
       sourcePaths,
       sourceObjects: sourcePaths.filter((path) => sourceObjects.has(path)),
@@ -613,7 +625,39 @@ const server = createServer(async (request, response) => {
     return restResult(
       request,
       response,
-      visiblePackage(value, user) ? value : undefined,
+      listedPackage(value, user) ? value : undefined,
+    );
+  }
+  if (
+    url.pathname === "/rest/v1/rpc/package_by_address" &&
+    request.method === "POST"
+  ) {
+    const value = await body(request);
+    const user = authUser(request);
+    const found = [...packages.values()].find(
+      (candidate) =>
+        candidate.id === value.requested_id ||
+        candidate.slug === value.requested_slug,
+    );
+    return json(response, 200, visiblePackage(found, user) ? [found] : []);
+  }
+  if (
+    url.pathname === "/rest/v1/rpc/package_versions_by_address" &&
+    request.method === "POST"
+  ) {
+    const value = await body(request);
+    const user = authUser(request);
+    const id = value.requested_package_id;
+    return json(
+      response,
+      200,
+      visiblePackage(packages.get(id), user)
+        ? [...packageVersions.values()]
+            .filter((candidate) => candidate.package_id === id)
+            .sort((left, right) =>
+              right.published_at.localeCompare(left.published_at),
+            )
+        : [],
     );
   }
   if (
@@ -808,7 +852,7 @@ const server = createServer(async (request, response) => {
     const user = authUser(request);
     const packageId = url.searchParams.get("package_id")?.replace(/^eq\./, "");
     const parent = packageId ? packages.get(packageId) : undefined;
-    const values = visiblePackage(parent, user)
+    const values = listedPackage(parent, user)
       ? [...packageVersions.values()]
           .filter((candidate) => candidate.package_id === packageId)
           .sort((left, right) =>

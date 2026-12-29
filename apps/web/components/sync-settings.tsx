@@ -118,15 +118,23 @@ export function SyncSettings() {
           })
         : await (async () => {
             await store.sync.configure({ pausedReason: undefined });
-            return engine.syncNow({
+            return engine.syncNow(identity.id, {
               signal: activeController.signal,
               onProgress: setProgress,
+              retryFailed: true,
             });
           })();
       setMessage(
         choice === "local-only"
           ? "This device remains local-only. Nothing was uploaded."
-          : `Sync complete: ${result?.uploaded ?? 0} uploaded, ${result?.downloaded ?? 0} downloaded, ${result?.conflicts ?? 0} conflicts.`,
+          : [
+              `Sync ${result?.failed ? "finished, but not everything was synchronized" : "complete"}: ${result?.uploaded ?? 0} uploaded, ${result?.downloaded ?? 0} downloaded, ${result?.conflicts ?? 0} conflicts${result?.failed ? `, ${result.failed} failed` : ""}.`,
+              ...(result?.skipped
+                ? [
+                    `${result.skipped} draft${result.skipped === 1 ? " has" : "s have"} files over the size limit and can only be opened on the device where the files were added.`,
+                  ]
+                : []),
+            ].join(" "),
       );
     } catch (reason) {
       setError(
@@ -214,6 +222,11 @@ export function SyncSettings() {
       </Notice>
     );
 
+  // Sync can still be set up for someone else who used this browser.
+  const otherAccount = Boolean(
+    settings?.userId && settings.userId !== identity.id,
+  );
+  const enabled = Boolean(settings?.enabled) && !otherAccount;
   const local = plan?.local ?? emptyCounts;
   const remote = plan?.remote ?? emptyRemote;
   const pending = outbox.filter((item) => item.status === "pending").length;
@@ -241,8 +254,8 @@ export function SyncSettings() {
             <p className="section-label">This device</p>
             <h2>Account synchronization</h2>
           </div>
-          <Status tone={settings?.enabled ? "positive" : "neutral"}>
-            {settings?.enabled ? "Enabled" : "Local only"}
+          <Status tone={enabled ? "positive" : "neutral"}>
+            {enabled ? "Enabled" : "Local only"}
           </Status>
         </div>
         <p>
@@ -270,7 +283,18 @@ export function SyncSettings() {
         </dl>
       </section>
 
-      {!settings?.enabled ? (
+      {otherAccount ? (
+        <Notice title="This browser was used with another account">
+          {settings?.enabled
+            ? "Synchronization with that account is paused while you are signed in, and nothing of it reaches your account. "
+            : ""}
+          The courses, answers and drafts counted under “This device” may be
+          someone else’s. “Merge” and “Upload” copy them into your account.
+          Choosing any option ends the connection with the other account; what
+          is in its cloud stays there.
+        </Notice>
+      ) : null}
+      {!enabled ? (
         <section className="settings-card" aria-labelledby="sync-consent-title">
           <p className="section-label">Explicit consent</p>
           <h2 id="sync-consent-title">Choose what happens first</h2>

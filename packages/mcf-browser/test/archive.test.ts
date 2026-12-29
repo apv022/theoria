@@ -92,3 +92,47 @@ test("single nested package paths are never mistaken for picker roots", () => {
   assert.equal(files[0]?.path, "assets/image with spaces.png");
   assert.deepEqual(files[0]?.bytes, content);
 });
+
+test("active SVG hidden behind prefixes, entities or animations is rejected", () => {
+  for (const picture of [
+    '<x:script xmlns:x="http://www.w3.org/2000/svg">alert(1)</x:script>',
+    '<a href="&#106;ava&#x73;cript:alert(1)"><text>x</text></a>',
+    '<a href="java\nscript:alert(1)"><text>x</text></a>',
+    '<a><animate attributeName="href" values="javascript:alert(1)"/></a>',
+  ])
+    assert.throws(
+      () =>
+        extractSafeArchive(
+          zipSync({
+            "manifest.yaml": bytes("mcf: '1.1'"),
+            "assets/bad.svg": bytes(
+              `<svg xmlns="http://www.w3.org/2000/svg">${picture}</svg>`,
+            ),
+          }),
+        ),
+      /Unsafe active SVG/,
+      picture,
+    );
+  // A picture that only talks about it is fine.
+  extractSafeArchive(
+    zipSync({
+      "manifest.yaml": bytes("mcf: '1.1'"),
+      "assets/good.svg": bytes(
+        '<svg xmlns="http://www.w3.org/2000/svg"><use href="#a"/><text>javascript: &amp; HTML</text></svg>',
+      ),
+    }),
+  );
+});
+
+test("an archive with one changed byte is reported as damaged", () => {
+  const archive = zipSync(
+    {
+      "manifest.yaml": bytes("mcf: '1.1'"),
+      "lesson.mcf": bytes("The speed is 12 m/s."),
+    },
+    { level: 0 },
+  );
+  const at = Buffer.from(archive).indexOf("12 m/s");
+  archive[at] = "9".charCodeAt(0);
+  assert.throws(() => extractSafeArchive(archive), /damaged: lesson\.mcf/);
+});

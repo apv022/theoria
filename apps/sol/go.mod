@@ -3,8 +3,8 @@ module github.com/apv022/theoria/apps/sol
 go 1.27.5
 
 require (
-	github.com/apv022/mcf-go v0.0.0
-	github.com/apv022/sol v0.3.39
+	github.com/apv022/mcf-go v0.0.0-20261229164514-6cc9d49fcdde
+	github.com/apv022/sol v0.3.42
 	golang.org/x/text v0.45.0
 )
 
@@ -15,5 +15,3 @@ require (
 )
 
 ignore ./web
-
-replace github.com/apv022/mcf-go => ../../../mcf-go

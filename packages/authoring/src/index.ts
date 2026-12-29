@@ -4,7 +4,10 @@ import type {
   ReaderPackage,
   SerializedFile,
 } from "@theoria/mcf-browser";
-import { normalizeDirectoryFiles } from "@theoria/mcf-browser";
+import {
+  createDeterministicArchive,
+  normalizeDirectoryFiles,
+} from "@theoria/mcf-browser";
 import {
   draftId,
   packageId,
@@ -38,6 +41,20 @@ export const draftInput = (draft: PackageDraft): PackageInput => ({
     bytes: cloneBuffer(file.bytes),
   })),
 });
+
+/** The files of a draft as a ZIP, also when they have errors: work must be able to leave the browser. */
+export const draftArchive = (draft: PackageDraft): Blob =>
+  new Blob(
+    [
+      createDeterministicArchive(
+        draft.sourceFiles.map((file) => ({
+          path: file.path,
+          bytes: new Uint8Array(file.bytes),
+        })),
+      ).slice(),
+    ],
+    { type: "application/zip" },
+  );
 
 export const fileText = (file: DraftSourceFile): string =>
   decoder.decode(file.bytes);
@@ -378,6 +395,59 @@ const relative = (from: string, target: string): string => {
   return [...left.map(() => ".."), ...right].join("/");
 };
 
+const questionMarker = /^<div data-mcf-question="([a-z][a-z0-9._-]*)"><\/div>$/;
+
+/**
+ * An activity's text with its questions back where they were written. The parser leaves a marker
+ * line in the place of each question; questions without one, like a new question, come last.
+ */
+const activityBody = (
+  content: string,
+  questions: readonly Record<string, unknown>[],
+): string => {
+  const waiting = new Map(
+    questions.map((question) => [String(question.id), question]),
+  );
+  const parts: string[] = [];
+  let lines: string[] = [];
+  const add = (question: Record<string, unknown>) => {
+    const source = yaml(without(question, ["source_reference"]));
+    // Longer than any code fence inside the question, which would end it early.
+    const fence = "`".repeat(
+      Math.max(
+        3,
+        ...[...source.matchAll(/^\s*(`{3,})/gm)].map(
+          (match) => match[1]!.length + 1,
+        ),
+      ),
+    );
+    parts.push(`${fence}mcf-question\n${source}\n${fence}`);
+  };
+  const flush = () => {
+    const text = lines
+      .join("\n")
+      .replace(/^(?:[ \t]*\n)+/, "")
+      .trimEnd();
+    if (text) parts.push(text);
+    lines = [];
+  };
+  for (const line of content.split("\n")) {
+    const id = questionMarker.exec(line.trimEnd())?.[1];
+    if (id === undefined) {
+      lines.push(line);
+      continue;
+    }
+    flush();
+    // A marker without a question is what a deleted question leaves behind.
+    const question = waiting.get(id);
+    if (question) add(question);
+    waiting.delete(id);
+  }
+  flush();
+  waiting.forEach(add);
+  return parts.join("\n\n");
+};
+
 const lessonSource = (
   lesson: Record<string, unknown> & {
     activities: readonly Record<string, unknown>[];
@@ -394,17 +464,10 @@ const lessonSource = (
       "questions",
       "question_references",
     ]);
-    const questionSource = questions
-      .map(
-        (question) =>
-          `\n\n\`\`\`mcf-question\n${yaml(
-            without(question, ["source_reference"]),
-          )}\n\`\`\``,
-      )
-      .join("");
-    return `:::mcf-activity\n${yaml(metadata)}\n:::\n\n${String(
-      activity.content ?? "",
-    ).trimEnd()}${questionSource}\n\n:::mcf-end`;
+    return `:::mcf-activity\n${yaml(metadata)}\n:::\n\n${activityBody(
+      String(activity.content ?? ""),
+      questions,
+    )}\n\n:::mcf-end`;
   });
   return `---\n${yaml(front)}\n---\n\n${activities.join("\n\n")}\n`;
 };

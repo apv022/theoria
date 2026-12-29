@@ -7,6 +7,7 @@ import {
 } from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
 import {
+  mergeProgress,
   packageId as asPackageId,
   type LearnerProgress,
   type LearnerQuestionState,
@@ -982,7 +983,7 @@ function AssignmentView({
       {submission.modes.includes("file") ? (
         <>
           <label>
-            {host.keepFile ? "Files" : "Local file metadata"}
+            {host.keepFile ? "Files" : "Files (only their names are kept)"}
             <input
               type="file"
               multiple={submission.maximum_files !== 1}
@@ -1030,10 +1031,14 @@ function AssignmentView({
             ? `Submitted locally on ${new Date(existing.submittedAt).toLocaleString()}.${latest === draft ? " You changed it after that." : ""}`
             : "")}
       </p>
-      <p>
+      <p className="assignment-note">
         {host.keepFile
           ? "What you hand in stays in your own library. Nobody else gets it."
-          : "What you type is kept on this device. File names and metadata are saved; file contents are not uploaded. Instructor delivery requires a future host platform."}
+          : `Your work stays in this browser${
+              submission.modes.includes("file")
+                ? ", with the names of the files and not the files themselves"
+                : ""
+            }. Nothing is sent to a teacher.`}
       </p>
     </section>
   );
@@ -1478,12 +1483,10 @@ export function ReaderCoursePresentation({
               ? "→"
               : "·"}
         </span>
-        <span>
-          {lesson.title}
-          {progress.lessons[lesson.id] ? (
-            <span className="sr-only"> (complete)</span>
-          ) : null}
-        </span>
+        {lesson.title}
+        {progress.lessons[lesson.id] ? (
+          <span className="sr-only"> (complete)</span>
+        ) : null}
       </>
     );
     const shared = {
@@ -1664,7 +1667,37 @@ export function ReaderCoursePresentation({
   );
 }
 
+export function ReaderLoading() {
+  return (
+    <div className="reader-loading" aria-busy="true">
+      <Image src="/theoria-mark.svg" width={64} height={64} alt="" />
+      <h1>Opening your local package…</h1>
+    </div>
+  );
+}
+
 class ReaderProblem extends Error {}
+
+/** Both copies are from this browser, so a restart that only one of them knows of drops nothing. */
+const mergeTabs = (
+  shown: LearnerProgress,
+  stored: LearnerProgress,
+): LearnerProgress => {
+  const resetGeneration = Math.max(
+    shown.resetGeneration ?? 0,
+    stored.resetGeneration ?? 0,
+  );
+  return mergeProgress(
+    { ...shown, resetGeneration },
+    { ...stored, resetGeneration },
+  );
+};
+
+const sameRecord = (
+  left: LearnerProgress | undefined,
+  right: LearnerProgress | undefined,
+): boolean =>
+  left?.revision === right?.revision && left?.updatedAt === right?.updatedAt;
 
 export function ReaderExperience({
   packageId,
@@ -1679,13 +1712,45 @@ export function ReaderExperience({
   const [currentLessonId, setCurrentLessonId] = useState<string>();
   const [unsaved, setUnsaved] = useState<string>();
   const initialLesson = useRef(lessonId);
+  // The stored record as this page last read or wrote it, and what another tab or a sync wrote since.
+  const known = useRef<LearnerProgress>(undefined);
+  const foreign = useRef<LearnerProgress>(undefined);
   const saver = useMemo(
     () =>
       createSaver<LearnerProgress>(
-        (value) =>
-          store
-            ? store.progress.put(value)
-            : Promise.reject(new Error("Storage is unavailable.")),
+        async (value) => {
+          if (!store) throw new Error("Storage is unavailable.");
+          let merged = false;
+          known.current = await store.progress.update(
+            value.packageId,
+            (stored) => {
+              if (
+                stored &&
+                stored.contentId === value.contentId &&
+                !sameRecord(stored, known.current)
+              ) {
+                foreign.current = stored;
+                merged = true;
+              }
+              return foreign.current
+                ? mergeTabs(value, foreign.current)
+                : value;
+            },
+          );
+          if (!merged) return;
+          const stored = known.current;
+          setStatus((now) =>
+            now.state === "ready"
+              ? {
+                  ...now,
+                  progress: refreshAllCompletion(
+                    now.course,
+                    mergeTabs(now.progress, stored),
+                  ),
+                }
+              : now,
+          );
+        },
         (problem) =>
           setUnsaved(
             problem === undefined
@@ -1753,14 +1818,12 @@ export function ReaderExperience({
         );
       const assets = createAssets(result.sourceFiles);
       revoke = assets.revoke;
+      const stored = await store.progress.get(id);
+      known.current = stored;
+      foreign.current = undefined;
       const saved = prepareCourse(
         course,
-        compatibleProgress(
-          await store.progress.get(id),
-          id,
-          result.summary.sourceChecksum,
-          course,
-        ),
+        compatibleProgress(stored, id, result.summary.sourceChecksum, course),
       );
       const available = lessonsOf(course);
       const has = (wanted: string | undefined) =>
@@ -1826,6 +1889,13 @@ export function ReaderExperience({
     [course, mode, saver],
   );
 
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    addEventListener("beforeunload", ask);
+    return () => removeEventListener("beforeunload", ask);
+  }, [unsaved]);
+
   // Another tab, or another device through sync, can store newer answers while this page is open.
   const latest = useRef<LearnerProgress>(undefined);
   useEffect(() => {
@@ -1835,19 +1905,27 @@ export function ReaderExperience({
     if (!course || mode !== "reader" || !store) return;
     const refresh = async () => {
       if (document.visibilityState !== "visible" || !saver.settled) return;
-      const stored = await store.progress.get(asPackageId(packageId));
+      const id = asPackageId(packageId);
+      const stored = await store.progress.get(id);
       const shown = latest.current;
-      if (
-        !stored ||
-        !shown ||
-        !saver.settled ||
-        stored.contentId !== shown.contentId ||
-        stored.revision <= shown.revision
-      )
+      if (!shown || !saver.settled || sameRecord(stored, known.current)) return;
+      if (stored && stored.contentId !== shown.contentId) return;
+      if (!stored && !(await store.library.get(id))) {
+        setStatus({
+          state: "error",
+          message: "This course was removed from the library.",
+        });
         return;
+      }
+      known.current = stored;
+      foreign.current = undefined;
+      // Without a record the course was restarted.
       const progress = refreshAllCompletion(
         course,
-        prepareCourse(course, stored),
+        prepareCourse(
+          course,
+          compatibleProgress(stored, id, shown.contentId, course),
+        ),
       );
       setStatus((value) =>
         value.state === "ready" ? { ...value, progress } : value,
@@ -1898,29 +1976,8 @@ export function ReaderExperience({
     [commit, mode, packageId],
   );
 
-  useEffect(() => {
-    if (
-      !course ||
-      mode === "preview" ||
-      !("serviceWorker" in navigator) ||
-      process.env.NODE_ENV !== "production"
-    )
-      return;
-    const urls = lessonsOf(course).map((lesson) =>
-      lessonAddress(packageId, lesson.id),
-    );
-    void navigator.serviceWorker.ready.then((registration) => {
-      registration.active?.postMessage({ type: "CACHE_URLS", urls });
-    });
-  }, [course, mode, packageId]);
-
   if (status.state === "loading") {
-    return (
-      <div className="reader-loading" aria-busy="true">
-        <Image src="/theoria-mark.svg" width={64} height={64} alt="" />
-        <h1>Opening your local package…</h1>
-      </div>
-    );
+    return <ReaderLoading />;
   }
   if (status.state === "error") {
     return (

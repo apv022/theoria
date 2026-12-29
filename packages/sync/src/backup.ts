@@ -1,6 +1,5 @@
 import type { LocalStore } from "@theoria/local-store";
-import type { LearnerProgress } from "@theoria/package-model";
-import { mergeProgress } from "./index";
+import { mergeProgress, type LearnerProgress } from "@theoria/package-model";
 
 const FORMAT = "theoria-learning-backup";
 
@@ -97,8 +96,7 @@ export async function restoreLearnerBackup(
 ): Promise<readonly LearnerProgress["packageId"][]> {
   const restored: LearnerProgress["packageId"][] = [];
   for (const { progress } of backup.records) {
-    const current = await store.progress.get(progress.packageId);
-    await store.progress.put(
+    await store.progress.update(progress.packageId, (current) =>
       current
         ? // Someone who restarted a course and restores a backup wants the answers back.
           mergeProgress(current, {

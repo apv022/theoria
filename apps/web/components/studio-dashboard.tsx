@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  draftArchive,
   draftFromResult,
   draftInput,
   migrateDraft,
@@ -101,6 +102,23 @@ export function StudioDashboard() {
       operation: "inspect",
       input,
     });
+  };
+
+  /** Runs one action and says what went wrong, instead of leaving the page busy. */
+  const run = (action: () => Promise<void>) => {
+    setError(undefined);
+    setMessage(undefined);
+    void action()
+      .catch((reason: unknown) =>
+        setError(
+          reason instanceof DOMException && reason.name === "QuotaExceededError"
+            ? "Browser storage quota was exceeded. Export and remove drafts you don’t need."
+            : reason instanceof Error
+              ? reason.message
+              : "That didn’t work. Nothing was changed.",
+        ),
+      )
+      .finally(() => setBusy(false));
   };
 
   const create = async () => {
@@ -208,12 +226,16 @@ export function StudioDashboard() {
 
   const exportDraft = async (draft: PackageDraft) => {
     const result = await inspect(draftInput(draft));
-    if (result.status === "ok")
-      download(
-        new Blob([result.sourceArchive], { type: "application/zip" }),
-        `${slug(draft.title)}.mcf.zip`,
+    download(
+      result.status === "ok"
+        ? new Blob([result.sourceArchive], { type: "application/zip" })
+        : draftArchive(draft),
+      `${slug(draft.title)}.mcf.zip`,
+    );
+    if (result.status !== "ok")
+      setMessage(
+        `${draft.title} was exported as it is. It still has errors, so other programs may refuse it.`,
       );
-    else setError("The current source must validate before export.");
   };
 
   const rename = async (draft: PackageDraft) => {
@@ -312,10 +334,7 @@ export function StudioDashboard() {
           </select>
         </label>
         <div className="actions">
-          <Button
-            disabled={busy || !title.trim()}
-            onClick={() => void create()}
-          >
+          <Button disabled={busy || !title.trim()} onClick={() => run(create)}>
             Create package
           </Button>
           <label className="button button-secondary">
@@ -324,7 +343,7 @@ export function StudioDashboard() {
               type="file"
               accept=".zip,.mcf.zip,application/zip"
               disabled={busy}
-              onChange={(event) => void importPackage(event)}
+              onChange={(event) => run(() => importPackage(event))}
             />
           </label>
           <label className="button button-secondary">
@@ -334,7 +353,7 @@ export function StudioDashboard() {
               type="file"
               multiple
               disabled={busy}
-              onChange={(event) => void importDirectory(event)}
+              onChange={(event) => run(() => importDirectory(event))}
             />
           </label>
         </div>
@@ -387,13 +406,13 @@ export function StudioDashboard() {
                   </Button>
                   <Button
                     className="button-secondary"
-                    onClick={() => void duplicate(draft)}
+                    onClick={() => run(() => duplicate(draft))}
                   >
                     Duplicate
                   </Button>
                   <Button
                     className="button-secondary"
-                    onClick={() => void exportDraft(draft)}
+                    onClick={() => run(() => exportDraft(draft))}
                   >
                     Export source
                   </Button>
@@ -418,7 +437,7 @@ export function StudioDashboard() {
                         store &&
                         confirm(`Delete “${draft.title}” from this browser?`)
                       )
-                        void store.drafts.delete(draft.id).then(refresh);
+                        run(() => store.drafts.delete(draft.id).then(refresh));
                     }}
                   >
                     Delete

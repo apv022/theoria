@@ -302,6 +302,14 @@ export type SupabaseDatabase = {
           total_count: number;
         }[];
       };
+      package_by_address: {
+        Args: { requested_slug?: string; requested_id?: string };
+        Returns: PackageRow[];
+      };
+      package_versions_by_address: {
+        Args: { requested_package_id: string };
+        Returns: PackageVersionRow[];
+      };
       set_package_star: {
         Args: { requested_package_id: string; requested_starred: boolean };
         Returns: { starred: boolean; star_count: number }[];
@@ -577,7 +585,10 @@ class SupabaseAuthentication implements AuthenticationClient {
 
   async signOut(): Promise<void> {
     const { error } = await this.client.auth.signOut();
-    if (error) throw error;
+    if (!error) return;
+    // Without a network the service can't be told, but this browser forgot the session all the same.
+    const { data } = await this.client.auth.getSession();
+    if (data.session) throw error;
   }
 
   async verifySignup(tokenHash: string): Promise<void> {
@@ -819,21 +830,41 @@ class SupabaseRepository implements RepositoryClient {
     );
   }
 
+  /** An unlisted package is in no list the API gives; it has to be asked for by its address. */
+  private async unlistedPackage(
+    field: "id" | "slug",
+    value: string,
+  ): Promise<PackageRow | undefined> {
+    const { data, error } = await this.client.rpc(
+      "package_by_address",
+      field === "id" ? { requested_id: value } : { requested_slug: value },
+    );
+    // A database without this function still shows unlisted packages in the table itself.
+    if (error?.code === "PGRST202") return undefined;
+    if (error) throw error;
+    return data[0];
+  }
+
   private async getPackage(field: "id" | "slug", value: string) {
-    const { data, error } = await this.client
+    const listed = await this.client
       .from("packages")
       .select(packageFields)
       .eq(field, value)
       .maybeSingle();
-    if (error) throw error;
+    if (listed.error) throw listed.error;
+    const data = listed.data ?? (await this.unlistedPackage(field, value));
     if (!data) return null;
     const [creator, versionsResult] = await Promise.all([
       this.profiles.getById(data.owner_id),
-      this.client
-        .from("package_versions")
-        .select(versionFields)
-        .eq("package_id", data.id)
-        .order("published_at", { ascending: false }),
+      listed.data
+        ? this.client
+            .from("package_versions")
+            .select(versionFields)
+            .eq("package_id", data.id)
+            .order("published_at", { ascending: false })
+        : this.client.rpc("package_versions_by_address", {
+            requested_package_id: data.id,
+          }),
     ]);
     if (versionsResult.error) throw versionsResult.error;
     if (!creator) throw new Error("Package creator profile is unavailable.");

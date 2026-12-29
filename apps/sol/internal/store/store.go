@@ -47,7 +47,7 @@ var ErrNotFound = sol.Errorf("not_found", "not in your library")
 
 // Change tells a listener what moved. Course is the course key, or "" when it isn't about one course.
 type Change struct {
-	Kind   string `json:"kind"` // library, learning, drafts, shares, people
+	Kind   string `json:"kind"`             // library, learning, drafts, shares, people
 	Course string `json:"course,omitempty"` // or the draft
 	// Remote is set when another device or person did it.
 	Remote bool `json:"remote,omitempty"`

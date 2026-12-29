@@ -1,4 +1,4 @@
-import { extractSafeArchive } from "@theoria/mcf-browser";
+import { extractArchiveFile } from "@theoria/mcf-browser";
 import { NextResponse } from "next/server";
 import { serverPlatformClient } from "../../../../../../../lib/platform/server";
 
@@ -21,18 +21,28 @@ export async function GET(
     const cover = release?.version.manifestSummary.cover;
     if (!release || typeof cover !== "string")
       return new NextResponse(null, { status: 404 });
-    const source = await platform.repository.downloadSource(slug, version);
-    const file = extractSafeArchive(
-      new Uint8Array(await source.arrayBuffer()),
-    ).find((entry) => entry.path === cover);
-    if (!file) return new NextResponse(null, { status: 404 });
-    const extension = cover.slice(cover.lastIndexOf(".")).toLowerCase();
-    const contentType = types[extension];
+    const contentType =
+      types[cover.slice(cover.lastIndexOf(".")).toLowerCase()];
     if (!contentType) return new NextResponse(null, { status: 415 });
-    return new NextResponse(file.bytes, {
+    const source = await platform.repository.downloadSource(slug, version);
+    const picture = extractArchiveFile(
+      new Uint8Array(await source.arrayBuffer()),
+      cover,
+    );
+    if (!picture) return new NextResponse(null, { status: 404 });
+    return new NextResponse(picture.slice(), {
       headers: {
-        "Cache-Control": "public, max-age=31536000, immutable",
+        // Only a public cover may stay in shared caches, and not for long: a repository can be
+        // deleted or made private later. Nobody else may get a private one from a cache.
+        "Cache-Control":
+          release.package.visibility === "public"
+            ? "public, max-age=3600"
+            : "private, no-store",
         "Content-Type": contentType,
+        // An SVG opened by its address is a page of this site. It may draw, and nothing else.
+        "Content-Security-Policy":
+          "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch {

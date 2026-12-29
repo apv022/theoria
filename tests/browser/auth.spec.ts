@@ -80,7 +80,7 @@ test("signup restores its session, edits a public profile, and explicitly claims
   await expect(page.getByText("Worker ready · MCF 1.1")).toBeVisible();
   await page.goto("/library");
   await page
-    .locator('input[type="file"]')
+    .locator('.library-import input[type="file"]')
     .setInputFiles(`${process.cwd()}/fixtures/local/minimal-1.1.mcf.zip`);
   await page.getByRole("link", { name: "Start learning" }).click();
   await expect(

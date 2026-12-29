@@ -58,7 +58,8 @@ const declaredMcfVersion = (
   const manifest = files.find((file) => file.path === "manifest.yaml");
   if (!manifest) return undefined;
   const source = new TextDecoder().decode(manifest.bytes);
-  const match = /^\s*mcf\s*:\s*(?:["']([^"']+)["']|([^\s#]+))/m.exec(source);
+  // Only the top level: an extension can have a field of the same name.
+  const match = /^mcf\s*:\s*(?:["']([^"']+)["']|([^\s#]+))/m.exec(source);
   return (match?.[1] ?? match?.[2])?.trim();
 };
 
@@ -105,7 +106,21 @@ const progress = (
 ): void =>
   callback({ requestId, operation, phase, completed, total: 100, message });
 
-export async function executeEngineRequest(
+let previous: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs one request after another. The package being read is mounted for the whole worker, so two at
+ * the same time would read each other's files.
+ */
+export function executeEngineRequest(
+  ...request: Parameters<typeof execute>
+): Promise<EngineResult> {
+  const result = previous.then(() => execute(...request));
+  previous = result;
+  return result;
+}
+
+async function execute(
   requestId: string,
   operation: "inspect" | "validate" | "compile",
   input: PackageInput,

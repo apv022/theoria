@@ -12,6 +12,8 @@ import type {
   CompilationRecord,
   ValidationDiagnostic,
 } from "@theoria/package-model";
+import Link from "next/link";
+import { isQuotaError } from "../lib/library";
 import { localPackageId } from "@theoria/reader";
 import { Button, Status } from "@theoria/ui";
 import {
@@ -97,6 +99,10 @@ export function CompilerWorkspace() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [history, setHistory] = useState<readonly CompilationRecord[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [notice, setNotice] = useState<{
+    readonly text: string;
+    readonly added?: boolean;
+  }>();
   const lastOperation = useRef<EngineOperation>("validate");
 
   const refreshHistory = useCallback(async () => {
@@ -171,6 +177,7 @@ export function CompilerWorkspace() {
       setResult(undefined);
       setOutput(undefined);
       setPreviewOpen(false);
+      setNotice(undefined);
       const input = await inputFromSource(source);
       const value = await engine.execute(
         { type: "request", requestId, operation, input },
@@ -207,9 +214,15 @@ export function CompilerWorkspace() {
           updatedAt: now,
           syncState: "local",
         };
-        await store?.compilations.put(record);
-        setOutput({ result: value, sourceName, compilationId: record.id });
-        await refreshHistory();
+        try {
+          await store?.compilations.put(record);
+          setOutput({ result: value, sourceName, compilationId: record.id });
+          await refreshHistory();
+        } catch (reason) {
+          setNotice({
+            text: `${isQuotaError(reason) ? "This browser has no space left, so the" : "The"} result was not kept. Download it before you leave this page.`,
+          });
+        }
       }
     },
     [engine, refreshHistory, running, source],
@@ -291,25 +304,37 @@ export function CompilerWorkspace() {
 
   const addOutputToLibrary = async () => {
     if (!output?.compilationId || !store) return;
-    const manifest = output.result.summary.manifest;
+    const { manifest } = output.result.summary;
     const id = localPackageId(
       manifest.id,
       manifest.version,
       output.result.summary.sourceChecksum,
     );
-    await store.library.put({
-      packageId: id,
-      title: manifest.title,
-      packageKind: manifest.kind,
-      mcfVersion: manifest.mcf,
-      version: manifest.version,
-      addedAt: new Date().toISOString(),
-      origin: "imported",
-      source: {
-        type: "compilation",
-        compilationId: output.compilationId,
-      },
-    });
+    try {
+      await store.library.put({
+        packageId: id,
+        title: manifest.title,
+        packageKind: manifest.kind,
+        mcfVersion: manifest.mcf,
+        version: manifest.version,
+        addedAt: new Date().toISOString(),
+        origin: "imported",
+        source: {
+          type: "compilation",
+          compilationId: output.compilationId,
+        },
+      });
+      setNotice({
+        added: true,
+        text: `${manifest.title} was added to your library.`,
+      });
+    } catch (reason) {
+      setNotice({
+        text: isQuotaError(reason)
+          ? "This browser has no space left. Remove another package and try again."
+          : "The package could not be added to the library.",
+      });
+    }
   };
 
   const diagnostics =
@@ -532,6 +557,16 @@ export function CompilerWorkspace() {
                   >
                     Add to library
                   </Button>
+                ) : null}
+              </div>
+              <div role="status">
+                {notice ? (
+                  <p className="library-message">
+                    {notice.text}{" "}
+                    {notice.added ? (
+                      <Link href="/library">Open your library</Link>
+                    ) : null}
+                  </p>
                 ) : null}
               </div>
             </>

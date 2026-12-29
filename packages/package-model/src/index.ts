@@ -289,3 +289,5 @@ export interface CompilationRecord {
   readonly syncState: "local" | "queued" | "synced";
   readonly owner?: LocalOwnershipReference;
 }
+
+export { mergeProgress } from "./merge-progress";

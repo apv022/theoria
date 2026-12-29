@@ -51,9 +51,19 @@ export function ExploreControls({
     };
   }, []);
 
-  useEffect(() => setText(query.q ?? ""), [query.q]);
-  useEffect(() => setLevel(query.level ?? ""), [query.level]);
-  useEffect(() => setLanguage(query.language ?? ""), [query.language]);
+  // Results of one search can arrive while the next one is being typed. Only take the fields from
+  // the address when it changed for another reason, like the Back button.
+  const submitted = useRef<string>(undefined);
+  useEffect(() => {
+    if (submitted.current !== undefined) {
+      if (submitted.current === parameters.toString())
+        submitted.current = undefined;
+      return;
+    }
+    setText(query.q ?? "");
+    setLevel(query.level ?? "");
+    setLanguage(query.language ?? "");
+  }, [parameters, query.q, query.level, query.language]);
 
   useEffect(() => {
     if (firstPage.current) {
@@ -71,17 +81,18 @@ export function ExploreControls({
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(parameters);
-    const submitted: readonly (readonly [string, string])[] = [
+    const fields: readonly (readonly [string, string])[] = [
       ["q", text.trim()],
       ["level", level.trim()],
       ["language", language.trim()],
     ];
-    for (const [name, value] of submitted) {
+    for (const [name, value] of fields) {
       if (value) next.set(name, value);
       else next.delete(name);
     }
     next.delete("page");
     const serialized = next.toString();
+    submitted.current = serialized;
     startTransition(() =>
       router.push(`/explore${serialized ? `?${serialized}` : ""}`, {
         scroll: false,
