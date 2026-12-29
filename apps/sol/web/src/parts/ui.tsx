@@ -159,6 +159,11 @@ export function Dialog({
     const dialog = ref.current!;
     const before = document.activeElement as HTMLElement | null;
     if (!dialog.open) dialog.showModal();
+    // Read from the title, unless a field asked for the focus. (React sets it before the dialog is open.)
+    (
+      dialog.querySelector<HTMLElement>("input, textarea, select") ??
+      dialog.querySelector<HTMLElement>("h2")
+    )?.focus();
     return () => {
       dialog.close();
       if (before?.isConnected) before.focus();
@@ -168,7 +173,7 @@ export function Dialog({
     <dialog
       ref={ref}
       className="ui-dialog"
-      data-ui-sheet=""
+      data-ui-compact-sheet=""
       data-size={wide ? "wide" : undefined}
       aria-labelledby={id}
       onCancel={(event) => {
@@ -180,7 +185,9 @@ export function Dialog({
       }}
     >
       <div className="ui-dialog-header">
-        <h2 id={id}>{title}</h2>
+        <h2 id={id} tabIndex={-1}>
+          {title}
+        </h2>
         <IconButton icon="close" label="Close" onClick={onClose} />
       </div>
       <div className="ui-dialog-body">{children}</div>

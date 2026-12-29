@@ -518,14 +518,7 @@ try {
       );
       await go("/course/feature-showcase");
       await menu("More for this course", /Go back a version/);
-      const sure = page.getByRole("dialog");
-      if (
-        await sure.waitFor({ timeout: 1500 }).then(
-          () => true,
-          () => false,
-        )
-      )
-        await sure.getByRole("button").last().click();
+      await page.getByRole("button", { name: "Go back", exact: true }).click();
       await until(
         async () =>
           (await ada.do("library")).find((c) => c.key === "feature-showcase")
@@ -680,15 +673,15 @@ try {
       ).text;
       await ada.do(
         "draft.write",
-        "--draft",
-        draft.id,
-        "--file",
-        lesson,
-        "--text",
-        text.replace(
-          /:::mcf-end\s*$/,
-          "A line from the terminal.\n\n:::mcf-end\n",
-        ),
+        "--args",
+        JSON.stringify({
+          draft: draft.id,
+          file: lesson,
+          text: text.replace(
+            /:::mcf-end\s*$/,
+            "A line from the terminal.\n\n:::mcf-end\n",
+          ),
+        }),
       );
       assert(
         (await ada.do("draft.validate", "--draft", draft.id)).valid,
@@ -713,11 +706,13 @@ try {
       await page.locator(".creation-workspace").waitFor();
       // A file with a mistake opens as a draft that says where.
       await go("/studio");
+      const mistake = changed(showcase, {
+        "chapters/showcase/lessons/features.mcf": (all) =>
+          all.replace("answer: a\n", "answer: z\n"),
+      });
       await page
         .getByTestId("studio-file")
-        .setInputFiles(
-          pick("mistake.mcf.zip", fs.readFileSync(file("mistake.mcf.zip"))),
-        );
+        .setInputFiles(pick("mistake.mcf.zip", zipSync(mistake)));
       await page.waitForURL(/\/studio\/.+/);
       await page.locator(".studio-diagnostic").first().waitFor();
       await browser.shot(page, "studio-mistake");

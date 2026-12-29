@@ -97,7 +97,12 @@ async function open(id: string): Promise<PackageDraft | undefined> {
   const createdAt = new Date(stored.created).toISOString();
   if (result.status === "ok")
     return known({
-      ...draftFromResult(result, { id, imported: true }),
+      // What "New course" made is written by the forms. A file that was opened, or text from a terminal, stays as it is
+      // until its author says otherwise.
+      ...draftFromResult(result, {
+        id,
+        imported: Boolean(stored.original) || stored.revision > 1,
+      }),
       sourceFiles,
       createdAt,
       updatedAt: at,

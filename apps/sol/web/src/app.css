@@ -47,7 +47,8 @@ h4 {
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
-h1:focus {
+h1:focus,
+.ui-dialog h2:focus {
   outline: none;
 }
 .sr-only {
@@ -1635,7 +1636,7 @@ button.note-quote {
   block-size: auto;
   max-block-size: none;
 }
-@media (max-width: 74.99rem) {
+@media (max-width: 89.99rem) {
   .creation-workspace {
     grid-template-columns: 12rem minmax(0, 1fr);
   }
