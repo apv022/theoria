@@ -6015,3 +6015,258 @@ input[type="file"] {
     display: none;
   }
 }
+
+/* Studio: figures, worked examples and the question types of MCF 1.2 */
+.creation-main {
+  container-type: inline-size;
+}
+.studio-figures-head {
+  margin-bottom: 0;
+}
+.studio-figure-editor {
+  display: grid;
+  gap: 1rem;
+  width: min(100% - 2rem, 84rem);
+  margin: 1rem auto 4rem;
+}
+.studio-figure-editor > .studio-form {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.studio-tryout {
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.studio-figure-editor > .studio-tryout {
+  order: -1;
+}
+details.studio-tryout {
+  width: min(100% - 3rem, 62rem);
+  margin: -2.5rem auto 4rem;
+}
+.studio-tryout > summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.studio-tryout .reader-figure {
+  margin: 0.75rem 0;
+}
+@container (min-width: 43rem) {
+  .studio-figure-editor {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .studio-figure-editor > .studio-tryout {
+    position: sticky;
+    top: 7.5rem;
+    order: 0;
+    max-height: calc(100vh - 8.5rem);
+    overflow: auto;
+  }
+}
+.studio-form
+  :is(.studio-list, .studio-source, .studio-entry-body)
+  .form-columns,
+.studio-figure-editor .form-columns {
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 0 0.75rem;
+}
+.studio-figure-editor .field,
+.studio-list .field {
+  align-content: start;
+  margin-bottom: 0.9rem;
+}
+.studio-figure-editor :is(input, textarea, select),
+.studio-list :is(input, textarea, select) {
+  min-height: 2.5rem;
+  padding: 0.45rem 0.6rem;
+}
+.studio-form .check-field input {
+  width: 1.1rem;
+  min-height: 1.1rem;
+}
+.studio-form .check-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+}
+.studio-form .field-code {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.studio-source textarea {
+  overflow: auto;
+  white-space: pre;
+  tab-size: 2;
+}
+.studio-hint {
+  margin: 0.25rem 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.field small.field-problem,
+.field-problem {
+  color: var(--danger);
+}
+.studio-form [aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.studio-list {
+  min-width: 0;
+  margin: 1.25rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.studio-list > legend {
+  padding: 0 0.35rem;
+  font-weight: 700;
+}
+.studio-entry {
+  border-bottom: 1px solid var(--line);
+}
+.studio-entry > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.studio-entry > summary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio-entry > summary::before {
+  content: "›";
+  flex: none;
+  color: var(--muted);
+  transition: transform 120ms;
+}
+.studio-entry[open] > summary::before {
+  transform: rotate(90deg);
+}
+.studio-entry > summary > span {
+  flex: 1;
+}
+.studio-entry > summary > em {
+  flex: none;
+  font-size: 0.8rem;
+  font-style: normal;
+}
+.studio-entry-body {
+  padding: 0.5rem 0 0.5rem 0.75rem;
+}
+.studio-add {
+  display: block;
+  margin-top: 0.75rem;
+}
+.studio-form .studio-add select {
+  width: auto;
+  max-width: 100%;
+}
+.studio-list > .button {
+  margin-top: 0.75rem;
+}
+.studio-tabs {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+}
+.studio-tabs button,
+.studio-gallery button {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.8rem;
+  color: var(--ink);
+  background: var(--control);
+  text-align: left;
+  cursor: pointer;
+}
+.studio-tabs button {
+  flex: none;
+  max-width: 16rem;
+}
+.studio-tabs button[aria-current],
+.studio-gallery button:hover {
+  border-color: var(--sage);
+}
+.studio-tabs button[aria-current] {
+  background: var(--sage-soft);
+}
+.studio-tabs small {
+  display: block;
+  color: var(--muted);
+}
+.studio-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.studio-gallery button {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.studio-gallery span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.studio-switch {
+  display: flex;
+  margin-right: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.studio-switch button {
+  min-height: 2.5rem;
+  border: 0;
+  padding: 0 0.9rem;
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+}
+.studio-switch button[aria-pressed="true"] {
+  background: var(--sage-soft);
+  font-weight: 700;
+}
+.studio-problems {
+  margin: 0.5rem 0 1rem;
+  padding: 0.75rem 0.75rem 0.75rem 1.75rem;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.studio-problems button {
+  border: 0;
+  padding: 0;
+  color: var(--danger);
+  background: none;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.studio-older table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.studio-older :is(th, td) {
+  padding: 0.4rem 0.6rem 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}

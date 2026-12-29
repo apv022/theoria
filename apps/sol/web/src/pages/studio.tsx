@@ -348,6 +348,7 @@ const host: StudioHost = {
     }),
   panelNames: {
     content: "Content",
+    figures: "Figures",
     questions: "Questions",
     assets: "Files",
     metadata: "Details",

@@ -55,10 +55,13 @@ export const draftInput = (draft: PackageDraft): PackageInput => ({
 
 /** The files of a draft as a ZIP, also when they have errors: work must be able to leave the browser. */
 export const draftArchive = (draft: PackageDraft): Blob =>
+  filesArchive(draft.sourceFiles);
+
+export const filesArchive = (files: readonly SerializedFile[]): Blob =>
   new Blob(
     [
       createDeterministicArchive(
-        draft.sourceFiles.map((file) => ({
+        files.map((file) => ({
           path: file.path,
           bytes: new Uint8Array(file.bytes),
         })),

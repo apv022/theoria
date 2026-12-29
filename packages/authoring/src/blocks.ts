@@ -7,6 +7,7 @@ import {
   isCollection,
   isMap,
   isScalar,
+  isSeq,
   LineCounter,
   parse,
   parseDocument,
@@ -120,6 +121,59 @@ export function readBlockSource(source: string): SourceResult {
   return value && typeof value === "object" && !Array.isArray(value)
     ? { value: value as Record<string, unknown> }
     : { message: "Write one mapping, starting with its id.", line: 1 };
+}
+
+export type SourcePath = readonly (string | number)[];
+
+/** Which entry of a figure or worked example stands at a place of its source. */
+export function pathAt(
+  source: string,
+  line: number,
+  column: number,
+): SourcePath {
+  const lines = new LineCounter();
+  const document = parseDocument(source, { lineCounter: lines });
+  const offset = (lines.lineStarts[line - 1] ?? 0) + column - 1;
+  const inside = (start: number | undefined, end: number | undefined) =>
+    start !== undefined && end !== undefined && start <= offset && offset < end;
+  const walk = (node: unknown, path: SourcePath): SourcePath => {
+    if (isMap(node))
+      for (const { key, value } of node.items) {
+        if (!isScalar(key)) continue;
+        const end = (value as { range?: number[] } | null)?.range?.[2];
+        if (inside(key.range?.[0], end ?? key.range?.[2]))
+          return walk(value, [...path, String(key.value)]);
+      }
+    if (isSeq(node))
+      for (const [index, item] of node.items.entries()) {
+        const { range } = item as { range?: number[] };
+        if (inside(range?.[0], range?.[2])) return walk(item, [...path, index]);
+      }
+    return path;
+  };
+  return walk(document.contents, []);
+}
+
+/** The line of a source where an entry stands, or the one that would hold it. */
+export function lineOf(source: string, path: SourcePath): number {
+  const lines = new LineCounter();
+  const document = parseDocument(source, { lineCounter: lines });
+  let node: unknown = document.contents;
+  let at = 0;
+  for (const part of path) {
+    if (isMap(node)) {
+      const pair = node.items.find(
+        ({ key }) => isScalar(key) && String(key.value) === part,
+      );
+      if (!pair) break;
+      at = (pair.key as Scalar).range?.[0] ?? at;
+      node = pair.value;
+    } else if (isSeq(node) && node.items[Number(part)]) {
+      node = node.items[Number(part)];
+      at = (node as { range?: number[] }).range?.[0] ?? at;
+    } else break;
+  }
+  return lines.linePos(at).line;
 }
 
 /**

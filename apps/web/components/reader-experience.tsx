@@ -21,11 +21,12 @@ import {
   activityKey,
   activityParts,
   assessmentScore,
+  type AssetResolver,
   authoredFeedback,
   checkQuestion,
   compatibleProgress,
-  createProgress,
   coursePercent,
+  createProgress,
   currentReview,
   deliveredQuestions,
   draftAssignment,
@@ -33,28 +34,28 @@ import {
   hasOwnInput,
   isBookmarked,
   isManual,
+  lessonFigures,
   lessonsOf,
   markActivityComplete,
   markActivityViewed,
   needsManualMark,
   prepareActivity,
   questionKey,
+  type ReaderActivity,
+  type ReaderLesson,
+  type ReaderQuestion,
+  type ReaderSteps,
+  type ReaderStructure,
   recordResponse,
   refreshAllCompletion,
   reviewPoints,
   saveReview,
+  type StepCheck,
   stepQuestion,
   submitAssessment,
   submitAssignment,
   toggleBookmark,
   toReaderStructure,
-  type AssetResolver,
-  type ReaderActivity,
-  type ReaderLesson,
-  type ReaderQuestion,
-  type ReaderStructure,
-  type ReaderSteps,
-  type StepCheck,
 } from "@theoria/reader";
 import { Button, Status } from "@theoria/ui";
 import Image from "next/image";
@@ -1514,6 +1515,113 @@ export function CompilerReaderPreview({
       mode="preview"
       onProgress={(next) => setProgress(refreshAllCompletion(course, next))}
       onLessonChange={setLessonId}
+    />
+  );
+}
+
+/** One part of a lesson as the reader shows it, to try out while it is being written. */
+export function LessonPartPreview({
+  readerPackage,
+  lessonId,
+  part,
+  sourceFiles,
+}: {
+  readonly readerPackage: ReaderPackage;
+  readonly lessonId: string;
+  readonly part:
+    | { readonly kind: "figure" | "steps"; readonly id: string }
+    | {
+        readonly kind: "question";
+        readonly activityId: string;
+        readonly id: string;
+      };
+  readonly sourceFiles: readonly SerializedFile[];
+}) {
+  const course = useMemo(
+    () => toReaderStructure(readerPackage),
+    [readerPackage],
+  );
+  const assets = useMemo(() => createAssets(sourceFiles), [sourceFiles]);
+  useEffect(() => () => assets.revoke(), [assets]);
+  const lesson = course && lessonsOf(course).find(({ id }) => id === lessonId);
+  if (!course || !lesson) return null;
+  const place = { lesson, course, resolveAsset: assets.resolve };
+  const blocks = lesson.activities.flatMap((activity) => activity.blocks ?? []);
+  if (part.kind === "question") {
+    const activity = lesson.activities.find(({ id }) => id === part.activityId);
+    const question = activity?.questions.find(({ id }) => id === part.id);
+    return activity && question ? (
+      <LessonFigures key={JSON.stringify(question)} lesson={lesson}>
+        <QuestionTryout activity={activity} question={question} {...place} />
+      </LessonFigures>
+    ) : null;
+  }
+  const steps = blocks.find(
+    (block) => block.kind === "steps" && block.steps.id === part.id,
+  );
+  // The figures that the steps set stand below them, as they may in the lesson.
+  const shown = new Set(
+    steps?.kind === "steps"
+      ? steps.steps.steps.flatMap((step) =>
+          step.figure ? [step.figure.id] : [],
+        )
+      : part.kind === "figure"
+        ? [part.id]
+        : [],
+  );
+  return (
+    <LessonFigures lesson={lesson}>
+      {steps?.kind === "steps" ? (
+        <StepsPart key={JSON.stringify(steps)} steps={steps.steps} {...place} />
+      ) : null}
+      {[...shown].map((id) => {
+        const figure = lessonFigures(lesson).get(id);
+        return figure ? (
+          <FigureView key={id} figure={figure} {...place} />
+        ) : null;
+      })}
+    </LessonFigures>
+  );
+}
+
+/** A question on its own, with a progress that nobody keeps. */
+function QuestionTryout({
+  question,
+  activity,
+  lesson,
+  course,
+  resolveAsset,
+}: {
+  readonly question: ReaderQuestion;
+  readonly activity: ReaderActivity;
+  readonly lesson: ReaderLesson;
+  readonly course: ReaderStructure;
+  readonly resolveAsset: AssetResolver;
+}) {
+  // Practice, so that the answer can be checked at once.
+  const alone = useMemo<ReaderActivity>(
+    () => ({ ...activity, type: "practice", blocks: [] }),
+    [activity],
+  );
+  const [progress, setProgress] = useState(
+    () =>
+      prepareActivity(
+        createProgress(asPackageId("studio"), course.id, course),
+        lesson.id,
+        alone,
+      ).state,
+  );
+  return (
+    <QuestionView
+      question={question}
+      number={1}
+      count={1}
+      lesson={lesson}
+      activity={alone}
+      course={course}
+      progress={progress}
+      resolveAsset={resolveAsset}
+      onProgress={setProgress}
     />
   );
 }

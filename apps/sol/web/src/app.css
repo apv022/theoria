@@ -1682,6 +1682,223 @@ button.note-quote {
   block-size: auto;
   max-block-size: none;
 }
+/* Figures, worked examples and the question types of MCF 1.2 */
+.creation-main {
+  container-type: inline-size;
+}
+.studio-figure-editor {
+  display: grid;
+  gap: var(--ui-p-space-5);
+  margin-block-start: var(--ui-p-space-5);
+}
+.studio-figure-editor > * {
+  min-inline-size: 0;
+}
+.studio-figure-editor > .studio-tryout {
+  order: -1;
+}
+details.studio-tryout {
+  margin-block-start: var(--ui-p-space-5);
+}
+.studio-tryout > summary {
+  min-block-size: var(--ui-control);
+  font-weight: 650;
+  cursor: pointer;
+}
+@container (min-width: 43rem) {
+  .studio-figure-editor {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .studio-figure-editor > .studio-tryout {
+    position: sticky;
+    inset-block-start: var(--ui-p-space-4);
+    order: 0;
+    max-block-size: calc(100dvh - 2rem);
+    overflow: auto;
+  }
+}
+.studio-figure-editor .form-columns,
+.studio-list .form-columns {
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+}
+.field .field-code {
+  font-family: var(--ui-font-mono);
+}
+.studio-source textarea {
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+}
+.studio-hint {
+  color: var(--ui-muted);
+  font-size: var(--ui-p-size-sm);
+}
+.field small.field-problem,
+.field-problem {
+  color: var(--ui-danger);
+}
+.studio-form [aria-invalid="true"] {
+  border-color: var(--ui-danger);
+}
+.studio-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--ui-p-space-2);
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--ui-p-space-3);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+}
+.studio-list > legend {
+  padding-inline: var(--ui-p-space-1);
+  font-weight: 650;
+}
+.studio-list > .button {
+  align-self: flex-start;
+}
+.studio-entry {
+  border-block-end: 1px solid var(--ui-border);
+}
+.studio-entry > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-p-space-2);
+  min-block-size: var(--ui-control);
+  cursor: pointer;
+}
+.studio-entry > summary::before {
+  content: "›";
+  flex: none;
+  color: var(--ui-muted);
+}
+.studio-entry[open] > summary::before {
+  rotate: 90deg;
+}
+.studio-entry > summary > span {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio-entry > summary > em {
+  flex: none;
+  font-size: var(--ui-p-size-sm);
+  font-style: normal;
+}
+.studio-entry-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-p-space-3);
+  padding-block: var(--ui-p-space-2) var(--ui-p-space-3);
+  padding-inline-start: var(--ui-p-space-3);
+}
+.studio-add select {
+  min-block-size: var(--ui-control);
+  max-inline-size: 100%;
+  padding-inline: var(--ui-p-space-3);
+  border: 1px solid var(--ui-boundary);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  color: inherit;
+  font: inherit;
+}
+.studio-tabs {
+  display: flex;
+  gap: var(--ui-p-space-2);
+  overflow-x: auto;
+}
+.studio-tabs button,
+.studio-gallery button {
+  padding: var(--ui-p-space-2) var(--ui-p-space-3);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.studio-tabs button {
+  flex: none;
+  max-inline-size: 16rem;
+}
+.studio-tabs button[aria-current] {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent-soft);
+}
+.studio-gallery button:hover {
+  background: var(--ui-hover);
+}
+.studio-tabs small,
+.studio-gallery span {
+  display: block;
+  color: var(--ui-muted);
+  font-size: var(--ui-p-size-sm);
+}
+.studio-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
+  gap: var(--ui-p-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.studio-gallery button {
+  inline-size: 100%;
+  block-size: 100%;
+}
+.studio-switch {
+  display: flex;
+  margin-inline-end: auto;
+  border: 1px solid var(--ui-boundary);
+  border-radius: var(--ui-radius);
+  overflow: hidden;
+}
+.studio-switch button {
+  min-block-size: var(--ui-control);
+  padding-inline: var(--ui-p-space-3);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.studio-switch button[aria-pressed="true"] {
+  background: var(--ui-accent-soft);
+  font-weight: 650;
+}
+.studio-problems {
+  margin: 0;
+  padding: var(--ui-p-space-3);
+  padding-inline-start: var(--ui-p-space-5);
+  border: 1px solid var(--ui-danger);
+  border-radius: var(--ui-radius);
+  font-size: var(--ui-p-size-sm);
+  overflow-wrap: anywhere;
+}
+.studio-problems button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-danger);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.studio-older {
+  margin-block-end: var(--ui-p-space-5);
+}
+.studio-older :is(th, td) {
+  padding: var(--ui-p-space-2);
+  border-block-end: 1px solid var(--ui-border);
+  text-align: start;
+  vertical-align: top;
+}
 @media (max-width: 89.99rem) {
   .creation-workspace {
     grid-template-columns: 12rem minmax(0, 1fr);
