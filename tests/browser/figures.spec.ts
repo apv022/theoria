@@ -253,13 +253,29 @@ test("a slider, a point and the time of a run work by keyboard and by touch", as
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   await expect(value).toHaveValue("1");
-  const box = (await slider.boundingBox())!;
   const client = await context.newCDPSession(page);
-  const touch = (type: string, x: number, y: number) =>
-    client.send("Input.dispatchTouchEvent", {
+  // Waits until the page has stopped moving; focus scrolls to the control.
+  const settled = async (item: Locator) => {
+    await item.scrollIntoViewIfNeeded();
+    let box = (await item.boundingBox())!;
+    await expect
+      .poll(async () => {
+        const last = box.y;
+        await page.waitForTimeout(150);
+        box = (await item.boundingBox())!;
+        return box.y - last;
+      })
+      .toBe(0);
+    return box;
+  };
+  const touch = async (type: string, x: number, y: number) => {
+    await client.send("Input.dispatchTouchEvent", {
       type: type as "touchStart",
       touchPoints: type === "touchEnd" ? [] : [{ x, y }],
     });
+    await page.waitForTimeout(20);
+  };
+  const box = await settled(slider);
   const middle = box.y + box.height / 2;
   await touch("touchStart", box.x + box.width * 0.6, middle);
   for (const share of [0.7, 0.8, 0.9])
@@ -278,7 +294,7 @@ test("a slider, a point and the time of a run work by keyboard and by touch", as
   await expect(height).toHaveValue("1.5");
   // The figure's keys don't move the page to another lesson or part.
   await expect(point).toBeFocused();
-  const place = (await point.boundingBox())!;
+  const place = await settled(point);
   const x = place.x + place.width / 2;
   const y = place.y + place.height / 2;
   await touch("touchStart", x, y);
@@ -308,7 +324,7 @@ test("a slider, a point and the time of a run work by keyboard and by touch", as
   const time = spring.getByRole("slider", { name: "Time" });
   await time.focus();
   const before = await time.inputValue();
-  await page.keyboard.press("PageUp");
+  await page.keyboard.press("PageDown");
   await expect(time).not.toHaveValue(before);
   await spring.getByRole("button", { name: "Play" }).click();
   const moving = await time.inputValue();
