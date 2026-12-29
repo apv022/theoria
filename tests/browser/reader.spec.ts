@@ -80,7 +80,7 @@ const first = (answer: string) =>
         "id: report",
         'title: "Report"',
         "rubric: reasoning",
-        "submission: {modes: [text]}",
+        "submission: {modes: [text, file]}",
       ],
       "Write a report.",
       "",
@@ -263,6 +263,16 @@ test("assignment text survives leaving the lesson before it is submitted", async
 }) => {
   await open(page);
   const report = page.locator('[id="place-one:report"]');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(report.locator('input[type="file"]')).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await report.getByLabel("Text response").fill("A long draft.");
   await page.getByRole("link", { name: "Energy →" }).click();
   await expect(page).toHaveURL(/\/two$/);
