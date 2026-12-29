@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build Theoria as a Sol app: apps/sol/build.sh VERSION [os/arch ...]
-# Leaves apps/sol/build/theoria-OS-ARCH/ (a folder Sol installs) and the same as a .tar.gz.
+# Leaves apps/sol/build/theoria-OS-ARCH/, a folder that `sol app install` takes.
 # With --page-built the page in dist/ is taken as it is; only the Go program is built.
+# PUBLISHER=<channel id> names who may sign updates. release.sh sets it; a folder without it is updated by hand.
 set -euo pipefail
 cd "$(dirname "$0")"
 page=1
@@ -11,6 +12,11 @@ version=${1:?usage: apps/sol/build.sh [--page-built] VERSION [os/arch ...]}
 shift
 targets=("$@")
 [[ ${#targets[@]} -gt 0 ]] || targets=("$(go env GOOS)/$(go env GOARCH)")
+updates=
+if [[ -n ${PUBLISHER:-} ]]; then
+  [[ $PUBLISHER =~ ^[a-z2-7]{52}$ ]] || { echo "PUBLISHER must be a Sol channel id" >&2; exit 1; }
+  updates="  \"updates\": {\"method\": \"github-channel\", \"format\": \"sol-app\", \"repository\": \"${REPOSITORY:-apv022/theoria}\", \"publisher\": \"$PUBLISHER\"},"
+fi
 export CGO_ENABLED=0 GOWORK=off
 
 if [[ $page ]]; then
@@ -31,10 +37,12 @@ for t in "${targets[@]}"; do
   os=${t%/*} arch=${t#*/}
   out=build/theoria-$os-$arch
   mkdir -p "$out"
-  GOOS=$os GOARCH=$arch go build -buildvcs=false -trimpath -ldflags "-s -w -buildid= -X main.Version=$version" -o "$out/theoria" .
-  sed "s/^  \"version\": \"[^\"]*\"/  \"version\": \"$version\"/" app.json > "$out/app.json"
+  GOOS=$os GOARCH=$arch go build -mod=readonly -buildvcs=false -trimpath -ldflags "-s -w -buildid= -X main.Version=$version" -o "$out/theoria" .
+  {
+    sed '/^  "version":/q' app.json | sed "s/^  \"version\": .*/  \"version\": \"$version\",/"
+    [[ -z $updates ]] || printf '%s\n' "$updates"
+    sed '1,/^  "version":/d' app.json
+  } > "$out/app.json"
   cp icon.svg "$out/icon.svg"
-  # The same input gives the same archive, whoever builds it.
-  tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' --mtime='2026-01-01 00:00Z' -cf - -C "$out" app.json icon.svg theoria | gzip -n -9 > "$out.tar.gz"
+  echo "apps/sol/$out"
 done
-ls -l build/*.tar.gz

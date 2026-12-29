@@ -32,7 +32,7 @@ export function Shared() {
     setBusy(share.person + share.key);
     try {
       const done = await act<{ key: string; title: string }>("take", {
-        person: share.person,
+        from: share.person,
         course: share.key,
         ...how,
       });

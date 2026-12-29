@@ -140,6 +140,20 @@ func TestEveryActionHasAHandler(t *testing.T) {
 	}
 }
 
+// sol do keeps these flags for itself, so an action that calls a parameter so can't be given it in a terminal.
+func TestNoParameterIsAFlagOfSol(t *testing.T) {
+	for _, s := range manifest(t).Actions {
+		if s.Input == nil {
+			continue
+		}
+		for _, flag := range []string{"args", "json", "dry-run", "person", "as-agent", "dir", "help"} {
+			if _, ok := s.Input.Properties[flag]; ok {
+				t.Errorf("%s: --%s means something else to sol do", s.Name, flag)
+			}
+		}
+	}
+}
+
 const tour = "feature-showcase"
 
 func q(activity, question string, response any) m {
@@ -441,7 +455,7 @@ func TestShareBetweenPeople(t *testing.T) {
 	if len(ben.list("library", nil)) != 0 {
 		t.Error("it was added without asking")
 	}
-	ben.do("take", m{"person": "Ann", "course": tour})
+	ben.do("take", m{"from": "Ann", "course": tour})
 	if x := ben.do("progress", m{"course": tour}); x["percent"] != 0.0 || strings.Contains(fmt.Sprint(x), "right:1") {
 		t.Errorf("Ben got Ann's answers: %v", x)
 	}

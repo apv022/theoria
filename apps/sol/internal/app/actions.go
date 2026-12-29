@@ -45,7 +45,6 @@ type args struct {
 	Title, Kind, Draft, From           string
 	Delete                             bool
 	People                             []string
-	Person                             string
 }
 
 func (a *App) handleActions() {
@@ -1263,7 +1262,7 @@ func (a *App) shares(ctx context.Context) ([]ShareRow, error) {
 func (a *App) actShares(ctx context.Context, _ args, _ bool) (any, error) { return a.shares(ctx) }
 
 func (a *App) actTake(ctx context.Context, x args, dry bool) (any, error) {
-	who, err := a.store.Person(ctx, x.Person)
+	who, err := a.store.Person(ctx, x.From)
 	if err != nil {
 		return nil, err
 	}

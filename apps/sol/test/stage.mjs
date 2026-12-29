@@ -53,7 +53,7 @@ export const freePort = () =>
     });
   });
 
-/** How Sol names a device in the address of an app opened from there (internal/daemon/solnet_web.go). */
+/** How Sol names a device in the address of an app opened from there (pairedURL in its internal/daemon/hosted.go). */
 export const deviceLabel = (device) =>
   crypto
     .createHash("sha256")
@@ -66,11 +66,16 @@ export function startSols() {
   fs.mkdirSync(path.join(root, "bin"));
   const all = [];
 
-  /** `join`: another device of the same person. `offline`: Sol runs without any network but its own loopback. */
-  async function device(name, { join } = {}) {
+  /** `join`: another device of the same person. `more`: environment variables for its Sol. `offline`: Sol runs without any network but its own loopback. */
+  async function device(name, { join, more = {} } = {}) {
     const dir = path.join(root, name.toLowerCase());
     fs.mkdirSync(dir);
-    const env = { HOME: dir, PATH: path.join(root, "bin"), SOL_NOTIFY: "off" };
+    const env = {
+      HOME: dir,
+      PATH: path.join(root, "bin"),
+      SOL_NOTIFY: "off",
+      ...more,
+    };
     const d = {
       name,
       dir,

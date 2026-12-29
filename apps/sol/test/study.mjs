@@ -551,7 +551,7 @@ try {
           await ada.do("import", "--path", file(`old-${old.name}`), "--update");
           const was = (await ada.do("library")).find((c) => c.key === key);
           assert(
-            was.version !== now && was.percent > 0,
+            was.version !== now && was.started,
             `${key}: ${was.version} ${was.percent}`,
           );
           await ada.do("import", "--path", file(`new-${old.name}`), "--update");
