@@ -10,11 +10,12 @@ Visibility is enforced at both direct-read RLS and public listing-query boundari
 
 `repository_packages` and `repository_subjects` contain an explicit
 `packages.visibility = 'public'` condition inside security-definer functions. They do not rely on a
-React filter or on the broader direct-read RLS policy, which intentionally permits unlisted direct
-access. Profile counts are derived from the same public-only query.
+React filter or on the row policies. Profile counts are derived from the same public-only query.
 
-Direct package/version reads continue through RLS: public and unlisted are readable anonymously;
-private rows are visible only when `owner_id = auth.uid()`. Storage authorization follows the
+Direct reads go through RLS: public rows are readable anonymously, others only when
+`owner_id = auth.uid()`. An unlisted package is given only to those who name its slug or id
+(`package_by_address`, `package_versions_by_address`), since migration `20261228000000`. Before that
+migration is applied, the API also lists unlisted packages to anyone who asks for them. Storage authorization follows the
 finalized package visibility. Unauthorized and missing private source requests share an opaque
 not-found response.
 

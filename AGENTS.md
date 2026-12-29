@@ -1,0 +1,40 @@
+# Working on Theoria
+
+For people and agents. Read [docs/HANDOFF.md](docs/HANDOFF.md) for the current state first.
+
+## Rules
+
+- Anything pushed becomes a public preview build, and `master` is the live site. Push, merge, deploy and run
+  migrations only when the owner says so. `supabase/migrations/*` are applied by the owner.
+- Learner data is private. It stays in the browser unless someone turns sync on. Never put answers, notes or drafts in
+  a log, an address, a cached page or a public query.
+- Everything works signed out and without a network. An account is optional.
+- Never overwrite something newer: read and write one record in one IndexedDB transaction.
+- Course content is untrusted. It is shown only through `renderRichContent`, and archives are opened only through
+  `extractSafeArchive`/`extractArchiveFile`.
+- The compiler of record is the vendored `mcf-npm` package. Don't write a second set of rules in the app.
+- Straight code, few dependencies, pinned versions, plain words in the interface. No AI credit in commits.
+
+## Commands
+
+Node 24 and pnpm 10.14. Where `corepack` has no network, use `pnpm` directly.
+
+| What            | Command                                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| Everything fast | `pnpm verify` (lint, types, unit tests, production build)                                                 |
+| Format          | `pnpm format`, `pnpm format:check`                                                                        |
+| Browser tests   | `pnpm test:browser` (builds first; needs ports 3000 and 55431)                                            |
+| … with a build  | `PLAYWRIGHT_PREBUILT=1 THEORIA_CHROMIUM_PATH=/path/to/chromium pnpm exec playwright test`                 |
+| Database        | `bash scripts/test-database.sh` (temporary local Postgres 15+ with pgTAP; also tries `supabase/rollback`) |
+| Big test course | `node scripts/large-course.mjs`                                                                           |
+
+For `PLAYWRIGHT_PREBUILT=1`, the build must have had `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:55431`,
+`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_test` and `NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3000`.
+Browser tests talk to `scripts/test-web-server.mjs`, a stand-in for Supabase. The real rules are tested in the
+database tests.
+
+## Where things are
+
+`apps/web` pages and components · `packages/mcf-browser` compiler worker and archives · `packages/reader` rules,
+rendering, search (no React) · `packages/authoring` drafts · `packages/local-store` IndexedDB · `packages/sync` sync and
+backup files · `packages/platform-client` Supabase · `supabase` migrations, rollback, tests.

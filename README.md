@@ -2,7 +2,8 @@
 
 Theoria is a repository-first, local-first home for portable MCF learning packages. This repository
 contains the application foundation, a real browser compiler, a complete local-first learner
-runtime, Creation Studio for MCF 1.1, and optional Supabase accounts.
+runtime, Creation Studio for MCF 1.1, and optional Supabase accounts. To work on it, start with
+[AGENTS.md](AGENTS.md).
 
 ## What works
 
