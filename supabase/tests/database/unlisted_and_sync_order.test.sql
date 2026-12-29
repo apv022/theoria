@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(25);
 
 insert into auth.users (id, email, raw_user_meta_data)
 values
@@ -142,6 +142,17 @@ select results_eq(
 select results_eq(
   $$select stable_id from public.sync_records order by sync_cursor desc limit 1$$,
   array['one'::text], 'and moves behind the other one');
+
+select is_empty(
+  $$select p.oid::regprocedure::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace
+      and p.proname in ('publish_package_version', 'soft_delete_package',
+        'set_package_star', 'repository_starred_package_ids',
+        'package_slug_available', 'package_version_available',
+        'sync_register_device', 'sync_apply_record', 'sync_register_blob',
+        'is_published_source')
+      and has_function_privilege('anon', p.oid, 'execute')$$,
+  'no form of a function that needs an account runs without one');
 
 select * from finish();
 rollback;

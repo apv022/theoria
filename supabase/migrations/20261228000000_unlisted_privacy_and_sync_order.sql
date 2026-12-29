@@ -193,6 +193,10 @@ revoke execute on function public.publish_package_version(
   uuid, text, text, text, text, text, text, text, text, text, jsonb, jsonb,
   text, bigint, uuid, uuid
 ) from anon;
+-- The older form with fewer arguments is still there for open pages of an earlier release.
+revoke execute on function public.publish_package_version(
+  uuid, text, text, text, text, text, text, text, text, text, jsonb, jsonb, text
+) from anon;
 revoke execute on function public.set_package_star(uuid, boolean) from anon;
 revoke execute on function public.repository_starred_package_ids(
   integer, integer
