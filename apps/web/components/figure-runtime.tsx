@@ -5,7 +5,12 @@
  * has something for it to show, see figures.tsx.
  */
 import "mcf-npm/figures.css";
-import type { ReaderFigure, ReaderQuestion, StepCheck } from "@theoria/reader";
+import {
+  sameContent,
+  type ReaderFigure,
+  type ReaderQuestion,
+  type StepCheck,
+} from "@theoria/reader";
 import {
   mountFigure,
   mountQuestionInput,
@@ -66,9 +71,6 @@ export function MountedFigure({
   }, [handled, rows, source, tools]);
   return <div ref={box} />;
 }
-
-const same = (left: unknown, right: unknown): boolean =>
-  JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 
 /** Longest time that a change of a slider waits before it is stored, in milliseconds. */
 const PATIENCE = 150;
@@ -137,7 +139,7 @@ export function MountedInput({
 
   // An answer that came from elsewhere: another tab, another device, or starting over.
   useEffect(() => {
-    if (same(response, known.current)) return;
+    if (sameContent(response ?? null, known.current ?? null)) return;
     known.current = response;
     input.current?.setResponse((response ?? null) as QuestionResponse);
   }, [response]);

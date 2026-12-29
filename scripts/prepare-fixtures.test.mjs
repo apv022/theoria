@@ -30,6 +30,8 @@ test("fixture discovery is repository-owned and representative", async () => {
       "standalone-module",
       "standalone-lesson",
       "feature-showcase",
+      "interactive-showcase",
+      "new-questions-1.2",
       "stress",
     ],
   );
@@ -45,7 +47,7 @@ test("preparation generates deterministic upstream fixtures", async (context) =>
   const second = path.join(temporary, "second");
   const firstIndex = await prepareFixtures({ destination: first });
   const secondIndex = await prepareFixtures({ destination: second });
-  assert.equal(firstIndex.fixtures.length, 6);
+  assert.equal(firstIndex.fixtures.length, 8);
   assert.ok(
     firstIndex.fixtures.every((item) => item.validation.status === "valid"),
   );

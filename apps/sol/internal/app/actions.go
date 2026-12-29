@@ -43,7 +43,7 @@ type args struct {
 	Levels                             map[string]string
 	Points                             *float64
 	Title, Kind, Draft, From           string
-	Delete                             bool
+	Delete, Older                      bool
 	People                             []string
 }
 
@@ -198,6 +198,28 @@ func message(err error) string {
 	return err.Error()
 }
 
+// newTypes adds what someone needs to know to answer a question of MCF 1.2 without seeing it.
+func newTypes(q *learn.Question, row m) {
+	raw := map[string]json.RawMessage{"columns": q.Columns, "variables": q.Variables, "tests": q.Tests}
+	for name, v := range raw {
+		if len(v) > 0 {
+			row[name] = v
+		}
+	}
+	for name, v := range map[string]string{"figure": q.Figure, "language": q.Language, "starter": q.Starter} {
+		if v != "" {
+			row[name] = v
+		}
+	}
+	if q.MinRows > 0 {
+		row["minimum_rows"] = q.MinRows
+	}
+	var answer [][]any
+	if q.Type == "matrix" && json.Unmarshal(q.Answer, &answer) == nil && len(answer) > 0 {
+		row["rows"], row["per_row"] = len(answer), len(answer[0])
+	}
+}
+
 func (a *App) actLibrary(ctx context.Context, x args, _ bool) (any, error) {
 	return a.rows(ctx, x.Query), nil
 }
@@ -230,6 +252,7 @@ func (a *App) actShow(ctx context.Context, x args, _ bool) (any, error) {
 				if q.Unit != "" {
 					qr["unit"] = q.Unit
 				}
+				newTypes(q, qr)
 				if s, ok := v.state.Questions[learn.Key(l.ID, ac.ID, q.ID)]; ok {
 					qr["answer"] = s
 				}
@@ -237,6 +260,21 @@ func (a *App) actShow(ctx context.Context, x args, _ bool) (any, error) {
 			}
 			if qs != nil {
 				row["questions"] = qs
+			}
+			var figures []*learn.Figure
+			var examples []*learn.Steps
+			for _, b := range ac.Blocks {
+				if f, s := b.Read(); f != nil {
+					figures = append(figures, f)
+				} else if s != nil {
+					examples = append(examples, s)
+				}
+			}
+			if figures != nil {
+				row["figures"] = figures
+			}
+			if examples != nil {
+				row["worked_examples"] = examples
 			}
 			if ac.Submission != nil {
 				row["submission"] = ac.Submission
@@ -417,7 +455,7 @@ func (a *App) plan(ctx context.Context, archive []byte, name string) (*Plan, *pa
 		}
 	}
 	for k, ans := range store.Decode(a.store.Values(r.Key)).Answers {
-		if q := findQuestion(p.Course, k); q != nil && q.Usable(ans.Response) {
+		if q := findQuestion(p.Course, k); q != nil && q.Usable(ans.Response, pack.Evaluate) {
 			r.Kept++
 		} else {
 			r.Lost++
@@ -617,7 +655,7 @@ func response(q *learn.Question, raw json.RawMessage) (json.RawMessage, error) {
 			raw, _ = json.Marshal(string(raw))
 		}
 	}
-	if !q.Usable(raw) {
+	if !q.Usable(raw, pack.Evaluate) {
 		var ids []string
 		for _, set := range [][]learn.Item{q.Options, q.Premises, q.Responses, q.Items} {
 			for _, it := range set {
@@ -625,6 +663,9 @@ func response(q *learn.Question, raw json.RawMessage) (json.RawMessage, error) {
 			}
 		}
 		msg := "that answer doesn't fit this " + strings.ReplaceAll(q.Type, "_", " ") + " question"
+		if v := pack.Evaluate(q, raw); ids == nil && v.Invalid && len(v.Feedback) > 0 {
+			msg += ": " + v.Feedback[0]
+		}
 		if ids != nil {
 			msg += "; the ids are " + strings.Join(ids, ", ")
 		}
@@ -664,6 +705,9 @@ func (a *App) actAnswer(ctx context.Context, x args, dry bool) (any, error) {
 		}
 		if q.Explanation != "" && got.Complete {
 			out["explanation"] = q.Explanation
+		}
+		if q.Solution != "" && got.Complete {
+			out["solution"] = q.Solution
 		}
 	}
 	if dry {

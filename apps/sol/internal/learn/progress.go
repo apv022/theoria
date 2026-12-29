@@ -23,7 +23,7 @@ type Answer struct {
 
 // Check judges an answer the learner asked about and counts the attempt.
 func (x Answer) Check(a *Activity, q *Question, eval Evaluate) (Answer, Verdict) {
-	v := eval(q.Raw, x.Response)
+	v := eval(q, x.Response)
 	if !v.Complete && !answered(q, x.Response, eval) {
 		return x, v
 	}
@@ -96,10 +96,12 @@ type Verdict struct {
 	Correct  *bool    `json:"correct"`
 	Earned   *float64 `json:"earned"`
 	Feedback []string `json:"feedback,omitempty"`
+	// Invalid means that the answer can't be read at all.
+	Invalid bool `json:"-"`
 }
 
-// Evaluate judges one answer by the format's rules (mcf-go). question is the normalized question object.
-type Evaluate func(question, response json.RawMessage) Verdict
+// Evaluate judges one answer by the format's rules (mcf-go).
+type Evaluate func(question *Question, response json.RawMessage) Verdict
 
 // Key joins ids the way records are keyed.
 func Key(ids ...string) string { return strings.Join(ids, ":") }
@@ -174,7 +176,7 @@ func empty(raw json.RawMessage) bool {
 }
 
 // Usable reports whether a stored answer still fits the question: after an update an option may be gone.
-func (q *Question) Usable(raw json.RawMessage) bool {
+func (q *Question) Usable(raw json.RawMessage, eval Evaluate) bool {
 	if empty(raw) {
 		return false
 	}
@@ -216,6 +218,33 @@ func (q *Question) Usable(raw json.RawMessage) bool {
 		}
 		for p, r := range m {
 			if !has(q.Premises, p) || (r != "" && !has(q.Responses, r)) {
+				return false
+			}
+		}
+	case "expression", "code": // also one that isn't finished
+		return json.Unmarshal(raw, &one) == nil
+	case "matrix":
+		return q.matrix(raw)
+	case "manipulative", "observation":
+		return !eval(q, raw).Invalid
+	}
+	return true
+}
+
+// matrix reports whether an answer has the shape of the question's own. An entry can be half typed.
+func (q *Question) matrix(raw json.RawMessage) bool {
+	var got, want [][]any
+	if json.Unmarshal(raw, &got) != nil || json.Unmarshal(q.Answer, &want) != nil || len(got) != len(want) {
+		return false
+	}
+	for i, row := range got {
+		if len(row) != len(want[i]) {
+			return false
+		}
+		for _, entry := range row {
+			switch entry.(type) {
+			case nil, string, float64:
+			default:
 				return false
 			}
 		}
@@ -303,12 +332,12 @@ func Derive(seed string, c *Course, r *Records, eval Evaluate) *State {
 
 func question(key string, a *Activity, q *Question, r *Records, eval Evaluate) (QuestionState, bool) {
 	ans, ok := r.Answers[key]
-	if !ok || !q.Usable(ans.Response) {
+	if !ok || !q.Usable(ans.Response, eval) {
 		return QuestionState{}, false
 	}
 	v := QuestionState{Response: ans.Response, Attempted: true, Checked: ans.Checked, Attempts: ans.Attempts, Complete: ans.Done}
 	if ans.Checked {
-		got := eval(q.Raw, ans.Response)
+		got := eval(q, ans.Response)
 		v.Correct = got.Correct
 		if q.Scored() {
 			v.Earned = got.Earned
@@ -325,8 +354,8 @@ func Submit(seed string, l *Lesson, a *Activity, r *Records, eval Evaluate, now 
 	for _, q := range Order(seed, l, a) {
 		ans := r.Answers[Key(key, q.ID)]
 		var v Verdict
-		if q.Usable(ans.Response) {
-			v = eval(q.Raw, ans.Response)
+		if q.Usable(ans.Response, eval) {
+			v = eval(q, ans.Response)
 		}
 		if q.Required && !v.Complete {
 			missing = append(missing, q.ID)
@@ -468,7 +497,7 @@ func answered(q *Question, raw json.RawMessage, eval Evaluate) bool {
 		var text string
 		return json.Unmarshal(raw, &text) == nil && strings.TrimSpace(text) != ""
 	}
-	return eval(q.Raw, raw).Complete
+	return eval(q, raw).Complete
 }
 
 func met(seed string, l *Lesson, r *Records, s *State, eval Evaluate, rule *Rule, depth int) bool {
@@ -561,7 +590,7 @@ func condition(seed string, l *Lesson, a *Activity, r *Records, s *State, eval E
 		if a.Type == "assignment" {
 			return handedIn
 		}
-		return every(func(q *Question) bool { v := state(q); return v.Attempted && eval(q.Raw, v.Response).Complete })
+		return every(func(q *Question) bool { v := state(q); return v.Attempted && eval(q, v.Response).Complete })
 	case "submitted":
 		if a.Type == "assignment" {
 			return handedIn

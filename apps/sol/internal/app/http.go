@@ -129,6 +129,7 @@ func (a *App) routes() {
 	get("POST /x/plan", a.postPlan)
 	get("POST /x/missing", a.postMissing)
 	get("POST /x/engine", a.postEngine)
+	get("POST /x/older", a.postOlder)
 	get("GET /x/drafts/{id}", func(r *http.Request) (any, error) { return a.store.Draft(r.Context(), r.PathValue("id")) })
 	get("PUT /x/drafts/{id}", a.putDraft)
 	get("POST /x/drafts/{id}/close", func(r *http.Request) (any, error) {
@@ -489,6 +490,23 @@ func (a *App) postEngine(r *http.Request) (any, error) {
 		}
 	}
 	return m{"valid": p.Valid, "diagnostics": p.Problems, "package": json.RawMessage(cmp.Or(string(p.JSON), "null")), "meta": p.Meta, "archive": sum, "size": len(b), "readable": p.Course != nil, "why": p.Why}, nil
+}
+
+// postOlder writes a package that was checked before, by its hash, as MCF 1.1.
+func (a *App) postOlder(r *http.Request) (any, error) {
+	var in struct{ Archive string }
+	if err := readJSON(r, &in, 1<<10); err != nil {
+		return nil, err
+	}
+	b, err := a.store.Kept(in.Archive)
+	if err != nil {
+		return nil, err
+	}
+	o, err := pack.WriteOlder(r.Context(), b, "draft.mcf.zip")
+	if err != nil {
+		return nil, err
+	}
+	return m{"files": o.Changed, "report": o.Report}, nil
 }
 
 func (a *App) putDraft(r *http.Request) (any, error) {

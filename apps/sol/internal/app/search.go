@@ -76,6 +76,23 @@ func passagesOf(c *learn.Course) []passage {
 		add("", l.Title, l.Description)
 		for _, a := range l.Activities {
 			parts := []string{a.Title, a.Content}
+			for _, b := range a.Blocks {
+				switch f, s := b.Read(); {
+				case f != nil:
+					parts = append(parts, f.Title, f.Description, f.Caption, f.Fallback.Text)
+					for _, v := range f.Views {
+						parts = append(parts, v.Title, v.Description)
+					}
+				case s != nil:
+					parts = append(parts, s.Title, s.Introduction, s.Conclusion)
+					for _, step := range s.Steps {
+						parts = append(parts, step.Title, step.Content)
+						if step.Check != nil {
+							parts = append(parts, step.Check.Prompt)
+						}
+					}
+				}
+			}
 			for _, q := range a.Questions {
 				parts = append(parts, q.Prompt)
 				for _, set := range [][]learn.Item{q.Options, q.Premises, q.Responses, q.Items} {

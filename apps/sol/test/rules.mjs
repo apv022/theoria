@@ -14,7 +14,7 @@ import {
   submitAssessment,
   toReaderStructure,
 } from "../../../packages/reader/src/index.ts";
-import { answers, testdata, zipSync } from "./course.mjs";
+import { answers, fixture, testdata, zipSync } from "./course.mjs";
 import { equal, startSols, steps } from "./stage.mjs";
 
 const stage = startSols();
@@ -57,6 +57,34 @@ function anything(q) {
     case "multiple_choice":
     case "true_false":
       return pickOne([right, wrong]);
+    case "expression":
+      return pickOne([
+        right,
+        wrong,
+        "",
+        "2*(",
+        "unknown + 1",
+        `${right} + 0`,
+        String(q.feedback_cases?.[0]?.answer ?? 1),
+      ]);
+    case "matrix":
+      return pickOne([
+        right,
+        wrong,
+        right.map((row) => row.map((entry) => (random() < 0.5 ? entry : null))),
+        right.map((row) => row.map((entry) => (random() < 0.7 ? entry : "7/"))),
+        right.map((row) => row.map((entry) => (random() < 0.7 ? entry : 41))),
+      ]);
+    case "manipulative":
+      return pickOne([
+        right,
+        wrong,
+        Object.fromEntries(Object.entries(right).filter(() => random() < 0.6)),
+      ]);
+    case "observation":
+      return pickOne([right, wrong, [...right, ...wrong], []]);
+    case "code":
+      return pickOne([right, wrong, `${wrong}  \n`, " "]);
     default:
       return pickOne([right, "Too short.", right.slice(0, right.length >> 1)]);
   }
@@ -76,7 +104,18 @@ try {
     path.join(ada.dir, "showcase.mcf.zip"),
     zipSync(testdata("feature-showcase")),
   );
-  for (const file of [path.join(ada.dir, "showcase.mcf.zip"), ...files])
+  const candidates = ["interactive-showcase", "new-questions-1.2"].map(
+    (name) => {
+      const file = path.join(ada.dir, `${name}.mcf.zip`);
+      fs.writeFileSync(file, zipSync(fixture(name)));
+      return file;
+    },
+  );
+  for (const file of [
+    path.join(ada.dir, "showcase.mcf.zip"),
+    ...candidates,
+    ...files,
+  ])
     await ada.do("import", "--path", file);
   const base = new URL(await ada.open());
   const ask = (method, where, body) =>
@@ -114,7 +153,19 @@ try {
     checked,
     earned,
     attempts,
-  }) => ({ response, complete, correct, checked, earned, attempts });
+  }) => ({
+    // The program keeps the fields of an answer in another order.
+    response: JSON.parse(JSON.stringify(response), (_, item) =>
+      item && typeof item === "object" && !Array.isArray(item)
+        ? Object.fromEntries(Object.entries(item).sort())
+        : item,
+    ),
+    complete,
+    correct,
+    checked,
+    earned,
+    attempts,
+  });
   const assessment = ({
     submitted,
     score,

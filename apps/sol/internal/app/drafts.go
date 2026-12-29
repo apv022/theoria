@@ -300,7 +300,16 @@ func (a *App) actDraftExport(ctx context.Context, x args, dry bool) (any, error)
 	if !p.Valid {
 		return nil, sol.Errorf("bad_request", "the draft isn't valid yet: "+p.Summary())
 	}
-	out := m{"path": x.Path, "size": len(b), "sha256": store.Sum(b)}
+	out := m{"path": x.Path}
+	if x.Older {
+		o, err := pack.WriteOlder(ctx, b, "draft.mcf.zip")
+		if err != nil {
+			return nil, err
+		}
+		b = o.Archive
+		out["lost"] = o.Report
+	}
+	out["size"], out["sha256"] = len(b), store.Sum(b)
 	if dry {
 		return out, nil
 	}

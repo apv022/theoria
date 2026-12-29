@@ -199,7 +199,7 @@ export function carryProgress(
 }
 
 /** Same content, whatever the order of the fields. */
-const sameContent = (left: unknown, right: unknown): boolean => {
+export const sameContent = (left: unknown, right: unknown): boolean => {
   if (Object.is(left, right)) return true;
   if (
     typeof left !== "object" ||

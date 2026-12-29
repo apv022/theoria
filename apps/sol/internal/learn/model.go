@@ -6,7 +6,9 @@ package learn
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 )
 
 // Item is an option, premise, response or ordering item.
@@ -38,29 +40,113 @@ type Question struct {
 	MinSentences float64         `json:"minimum_sentences,omitempty"`
 	Keywords     []string        `json:"keywords,omitempty"`
 
+	// MCF 1.2
+	Figure    string          `json:"figure,omitempty"` // id of a figure of the lesson
+	Columns   json.RawMessage `json:"columns,omitempty"`
+	MinRows   int             `json:"minimum_rows,omitempty"`
+	Variables json.RawMessage `json:"variables,omitempty"`
+	Language  string          `json:"language,omitempty"`
+	Starter   string          `json:"starter,omitempty"`
+	Solution  string          `json:"solution,omitempty"`
+	Tests     json.RawMessage `json:"tests,omitempty"`
+
 	Raw json.RawMessage `json:"-"`
+	// Drawn is the figure that the answer is judged with, set when the course is decoded.
+	Drawn *Block `json:"-"`
+
+	once     sync.Once
+	compiled any
+}
+
+// Compiled returns what the evaluator made of the question, which it makes once.
+func (q *Question) Compiled(compile func() any) any {
+	q.once.Do(func() { q.compiled = compile() })
+	return q.compiled
 }
 
 // UnmarshalJSON keeps the object as it came next to the fields used here.
 func (q *Question) UnmarshalJSON(b []byte) error {
 	type plain Question
-	p := plain{Points: 1, Required: true}
-	if err := json.Unmarshal(b, &p); err != nil {
+	q.Points, q.Required = 1, true
+	if err := json.Unmarshal(b, (*plain)(q)); err != nil {
 		return err
 	}
-	*q = Question(p)
 	q.Raw = append(json.RawMessage(nil), b...)
 	return nil
 }
 
 // Manual reports whether a person has to judge the answer.
 func (q *Question) Manual() bool {
-	return q.Evaluation == "manual" || (q.Evaluation == "" && q.Type == "essay")
+	return q.Evaluation == "manual" || (q.Evaluation == "" && (q.Type == "essay" || q.Type == "code"))
 }
 
 // Scored reports whether an automatic verdict counts towards a score.
 func (q *Question) Scored() bool {
-	return q.Type != "essay" && q.Type != "open_response" && (q.Evaluation == "" || q.Evaluation == "automatic")
+	return !slices.Contains([]string{"essay", "open_response", "observation", "code"}, q.Type) && (q.Evaluation == "" || q.Evaluation == "automatic")
+}
+
+// Block is one part of the text of an activity in MCF 1.2. Only the ones the program has a use for are kept apart.
+type Block struct {
+	Kind     string          `json:"kind"`
+	Figure   json.RawMessage `json:"figure,omitempty"`
+	Datasets json.RawMessage `json:"datasets,omitempty"`
+	Steps    json.RawMessage `json:"steps,omitempty"`
+}
+
+// Figure is what a person without the picture gets to know about a figure.
+type Figure struct {
+	ID          string `json:"id"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description"`
+	Caption     string `json:"caption,omitempty"`
+	Parameters  []struct {
+		ID      string          `json:"id"`
+		Label   string          `json:"label"`
+		Type    string          `json:"type,omitempty"`
+		Unit    string          `json:"unit,omitempty"`
+		Value   any             `json:"value"`
+		Minimum *float64        `json:"minimum,omitempty"`
+		Maximum *float64        `json:"maximum,omitempty"`
+		Step    *float64        `json:"step,omitempty"`
+		Choices json.RawMessage `json:"choices,omitempty"`
+	} `json:"parameters,omitempty"`
+	Views []struct {
+		Title       string `json:"title,omitempty"`
+		Description string `json:"description,omitempty"`
+	} `json:"views,omitempty"`
+	Fallback struct {
+		Text string `json:"text,omitempty"`
+	} `json:"fallback,omitzero"`
+}
+
+// Steps is a worked example.
+type Steps struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Introduction string `json:"introduction,omitempty"`
+	Steps        []struct {
+		Title   string `json:"title,omitempty"`
+		Content string `json:"content"`
+		Check   *struct {
+			Prompt string `json:"prompt"`
+		} `json:"check,omitempty"`
+	} `json:"steps"`
+	Conclusion string `json:"conclusion,omitempty"`
+}
+
+// Read decodes a figure or a worked example; the other result is nil.
+func (b *Block) Read() (*Figure, *Steps) {
+	switch b.Kind {
+	case "figure":
+		if f := new(Figure); json.Unmarshal(b.Figure, f) == nil {
+			return f, nil
+		}
+	case "steps":
+		if s := new(Steps); json.Unmarshal(b.Steps, s) == nil {
+			return nil, s
+		}
+	}
+	return nil, nil
 }
 
 // Submission says what an assignment accepts.
@@ -79,6 +165,7 @@ type Activity struct {
 	Title        string      `json:"title,omitempty"`
 	Content      string      `json:"content"`
 	Questions    []*Question `json:"questions"`
+	Blocks       []*Block    `json:"blocks,omitempty"` // MCF 1.2
 	PassingScore *float64    `json:"passing_score,omitempty"`
 	Randomize    bool        `json:"randomize,omitempty"`
 	PoolSize     int         `json:"question_pool_size,omitempty"`
@@ -239,12 +326,30 @@ func Decode(pkg []byte) (*Course, error) {
 			}
 			c.list = append(c.list, l)
 			c.byID[l.ID] = l
+			l.link()
 		}
 	}
 	if len(c.list) == 0 {
 		return nil, fmt.Errorf("this course has no lessons")
 	}
 	return &c, nil
+}
+
+// link gives the questions of a lesson the figures they name.
+func (l *Lesson) link() {
+	figures := map[string]*Block{}
+	for _, a := range l.Activities {
+		for _, b := range a.Blocks {
+			if f, _ := b.Read(); f != nil {
+				figures[f.ID] = b
+			}
+		}
+	}
+	for _, a := range l.Activities {
+		for _, q := range a.Questions {
+			q.Drawn = figures[q.Figure]
+		}
+	}
 }
 
 // Lessons lists every lesson in order.

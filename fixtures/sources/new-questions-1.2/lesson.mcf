@@ -1,0 +1,180 @@
+---
+id: new-questions
+title: "New question types"
+---
+
+:::mcf-activity
+type: practice
+id: try
+title: "Practice"
+:::
+
+A line through measured points. See [the points][data].
+
+```mcf-figure
+id: line
+title: "A line $y = mx + b$"
+description: "Four measured points and a line whose slope and height can be changed."
+parameters:
+  - {id: m, label: "Slope $m$", value: 0, minimum: -5, maximum: 5, step: 0.5}
+  - {id: b, label: "Height $b$", value: 1, minimum: -5, maximum: 5, step: 0.5}
+datasets:
+  - {id: run, columns: [t, v], source: assets/data/run.csv}
+views:
+  - type: plot
+    x: {label: "t", minimum: 0, maximum: 4}
+    y: {label: "v", minimum: -2, maximum: 8}
+    marks:
+      - {type: data, dataset: run, x: "t", y: "v", label: "Measured"}
+      - {type: function, expression: "m*x + b", label: "Line", series: 2}
+      - {type: point, x: 0, y: "b", drag: [y], label: "b"}
+observations:
+  - {expression: "sum(i, 1, count(run), (cell(run, v, i) - m*cell(run, t, i) - b)^2)", label: "Squared error"}
+fallback:
+  text: "The best line rises by about 2 for each step."
+```
+
+```mcf-steps
+id: slope
+title: "Reading the slope"
+introduction: "Two points are enough."
+steps:
+  - id: rise
+    title: "Rise"
+    content: "From $t=0$ to $t=2$ the value grows by about $4$."
+    hint: "Read both values."
+    check:
+      id: rise-check
+      type: numeric
+      prompt: "How much does it grow per second?"
+      answer: 2
+      tolerance: 0.1
+      explanation: "Four divided by two."
+  - id: line
+    content: "So the line is $v = 2t$."
+    figure: {id: line, set: {m: 2, b: 0}}
+conclusion: "The slope is the speed."
+```
+
+```mcf-question
+id: fit
+type: manipulative
+figure: line
+prompt: "Set the line so that it goes through the points."
+checks:
+  - {expression: "abs(m - 2) <= 0.5", feedback: "Look at the **slope**."}
+  - {expression: "abs(b) <= 0.5", feedback: "Look at the height."}
+scoring: partial
+points: 2
+answer: {m: 2, b: 0}
+explanation: "The points rise by 2 for each step from 0."
+```
+
+```mcf-question
+id: derivative
+type: expression
+prompt: "Differentiate $x^2 + 3x$."
+answer: "2*x + 3"
+variables:
+  - {id: x, minimum: -5, maximum: 5}
+feedback_cases:
+  - {answer: "2*x", feedback: "The derivative of $3x$ is not $0$."}
+```
+
+```mcf-question
+id: inverse
+type: matrix
+prompt: "Give the inverse of the diagonal matrix with $2$ and $4$."
+answer: [["1/2", 0], [0, "1/4"]]
+scoring: partial
+points: 4
+```
+
+```mcf-question
+id: weight
+type: numeric
+prompt: "What does $2\\,\\mathrm{kg}$ weigh?"
+answer: 19.62
+tolerance: {relative: 0.01}
+unit: N
+feedback_cases:
+  - {answer: 9.81, tolerance: {relative: 0.01}, feedback: "That is the acceleration."}
+```
+
+[data]: https://example.com/points
+
+:::mcf-end
+
+:::mcf-activity
+type: practice
+id: record
+title: "Record"
+:::
+
+```mcf-question
+id: table
+type: observation
+figure: line
+prompt: "Record the error for two lines."
+minimum_rows: 2
+columns:
+  - {id: slope, label: "$m$", expression: "m"}
+  - {id: height, label: "$b$", expression: "b"}
+  - {id: note, label: "What you see", type: text}
+```
+
+```mcf-question
+id: double
+type: code
+language: python
+prompt: "Write a function that doubles a number."
+starter: |
+  def double(x):
+      pass
+solution: |
+  def double(x):
+      return 2 * x
+tests:
+  - {input: "double(2)", expected: "4"}
+evaluation: completion
+```
+
+:::mcf-end
+
+:::mcf-activity
+type: assessment
+id: exam
+title: "Test"
+passing_score: 0.5
+:::
+
+```mcf-question
+id: exam-fit
+type: manipulative
+figure: line
+prompt: "Make the line fall."
+checks:
+  - {expression: "m < 0"}
+answer: {m: -1}
+```
+
+```mcf-question
+id: antiderivative
+type: expression
+prompt: "Find an antiderivative of $\\cos x$."
+answer: "sin(x)"
+variables:
+  - {id: x, minimum: -3, maximum: 3}
+equivalence: constant
+```
+
+```mcf-question
+id: read-off
+type: numeric
+figure: line
+prompt: "What is the first measured value?"
+answer: 0
+required: false
+```
+
+:::mcf-end

@@ -46,6 +46,16 @@ const defaultFixtures = [
     name: "feature-showcase.mcf.zip",
     packageType: "archive",
   },
+  {
+    source: "interactive-showcase",
+    name: "interactive-showcase.mcf.zip",
+    packageType: "archive",
+  },
+  {
+    source: "new-questions-1.2",
+    name: "new-questions-1.2.mcf.zip",
+    packageType: "archive",
+  },
   { source: "stress", name: "stress.mcf.zip", packageType: "archive" },
 ];
 
@@ -89,7 +99,8 @@ async function archiveManifest(file) {
 }
 
 export function manifestIdentity(source) {
-  const mcf = /^mcf:\s*["']?([0-9.]+)["']?\s*$/m.exec(source)?.[1] ?? "unknown";
+  const mcf =
+    /^mcf:\s*["']?([0-9][\w.-]*)["']?\s*$/m.exec(source)?.[1] ?? "unknown";
   const kind =
     /^kind:\s*["']?([a-z_]+)["']?\s*$/m.exec(source)?.[1] ??
     (mcf === "1.0" ? "course" : "unknown");

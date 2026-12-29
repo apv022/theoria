@@ -27,6 +27,9 @@ export function folderFiles(folder) {
 }
 export const testdata = (name) =>
   folderFiles(path.join(here, "../testdata", name));
+/** A package the website's tests use too. */
+export const fixture = (name) =>
+  folderFiles(path.join(here, "../../../fixtures/sources", name));
 /** The same files with some of them changed: `{ "manifest.yaml": (text) => text }`. */
 export function changed(files, edits) {
   const next = { ...files };
@@ -80,6 +83,27 @@ export function answers(q) {
     }
     case "ordering":
       return [q.answer, [...q.answer].reverse()];
+    case "expression":
+      return [
+        String(q.answer),
+        `(${q.answer})*3 + 7*${q.variables?.[0]?.id ?? "1"}`,
+      ];
+    case "matrix":
+      return [q.answer, q.answer.map((row) => row.map(() => 98.5))];
+    case "manipulative":
+      // The figure as it stands never satisfies every check.
+      return [q.answer, {}];
+    case "observation": {
+      const row = Object.fromEntries(
+        q.columns.map(({ id, type }) => [id, type === "text" ? "seen" : 1.5]),
+      );
+      return [
+        Array(q.minimum_rows ?? 1).fill(row),
+        [{ ...row, [q.columns[0].id]: null }],
+      ];
+    }
+    case "code":
+      return [q.solution ?? `${q.starter ?? ""}# done`, q.starter ?? ""];
     default: {
       const words = Array(Math.max(q.minimum_words ?? 0, 12))
         .fill("reason")
@@ -132,6 +156,66 @@ export async function give(page, box, q, value) {
         }
       return;
     }
+    case "expression":
+      await box.locator(".mcf-input input[type=text]").fill(String(value));
+      return;
+    case "code":
+      await box.locator(".mcf-input textarea").fill(value);
+      return;
+    case "matrix":
+      for (const [index, entry] of value.flat().entries())
+        await box
+          .locator(".mcf-input input")
+          .nth(index)
+          .fill(String(entry ?? ""));
+      return;
+    case "manipulative": {
+      // In the figure beside the question, or in its own copy.
+      const figure = (await box.locator(".question-figure").count())
+        ? box.locator(".question-figure")
+        : page.locator(`[id$=":${q.figure}"].reader-figure`);
+      const parameters = await page.evaluate(
+        ({ key, name }) =>
+          fetch(`/x/course/${key}`)
+            .then((answer) => answer.text())
+            .then((text) => {
+              let found;
+              JSON.parse(text, (_, item) => {
+                if (item?.id === name && item.views) found = item.parameters;
+                return item;
+              });
+              return found;
+            }),
+        { key: page.url().split("/read/")[1].split("/")[0], name: q.figure },
+      );
+      for (const [index, { id, type, choices }] of parameters.entries()) {
+        if (!(id in value)) continue;
+        const control = figure.locator(".mcf-control").nth(index);
+        if (type === "boolean")
+          await control.locator("input").setChecked(value[id], { force: true });
+        else if (type === "choice")
+          await control
+            .locator("input")
+            .nth(choices.findIndex((choice) => choice.value === value[id]))
+            .check({ force: true });
+        else {
+          await control.locator("input[type=number]").fill(String(value[id]));
+          await control.locator("input[type=number]").press("Enter");
+        }
+      }
+      return;
+    }
+    case "observation":
+      for (const [index, row] of value.entries()) {
+        if (index) await box.getByRole("button", { name: "Add a row" }).click();
+        const line = box.locator(".mcf-input tbody tr").nth(index);
+        for (const [at, { id }] of q.columns.entries())
+          await line
+            .locator("input")
+            .nth(at)
+            .fill(String(row[id] ?? ""));
+      }
+      return;
     default:
       await box
         .locator(".reader-responses")

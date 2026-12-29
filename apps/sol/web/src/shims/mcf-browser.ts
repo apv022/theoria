@@ -10,6 +10,7 @@ import {
   normalizeDirectoryFiles,
 } from "../../../../../packages/mcf-browser/src/archive";
 import type {
+  DownlevelLoss,
   BrowserEngineState,
   BrowserMcfEngine,
   EngineProgress,
@@ -128,6 +129,24 @@ async function execute(
       input.type === "archive"
         ? input.bytes
         : await (await request(`/x/bytes/${answer.archive}`)).arrayBuffer();
+    let downlevel: Extract<EngineResult, { status: "ok" }>["downlevel"];
+    if (operation === "downlevel") {
+      // Only what differs comes back, as base64.
+      const older = await post<{
+        files: Record<string, string>;
+        report: DownlevelLoss[];
+      }>("/x/older", { archive: answer.archive });
+      const all = new Map(files.map((file) => [file.path, file.bytes]));
+      for (const [path, text] of Object.entries(older.files))
+        all.set(
+          path,
+          buffer(Uint8Array.from(atob(text), (char) => char.charCodeAt(0))),
+        );
+      downlevel = {
+        files: [...all].map(([path, bytes]) => ({ path, bytes })),
+        report: older.report,
+      };
+    }
     progress({
       requestId,
       operation,
@@ -157,6 +176,7 @@ async function execute(
       },
       diagnostics,
       sourceArchive: archive,
+      ...(downlevel ? { downlevel } : {}),
     };
   } catch (reason) {
     const code = (reason as { code?: unknown }).code;
