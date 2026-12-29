@@ -957,7 +957,7 @@ function AssignmentView({
       {submission.modes.includes("file") ? (
         <>
           <label>
-            Local file metadata
+            Files (only their names are kept)
             <input
               type="file"
               multiple={submission.maximum_files !== 1}
@@ -997,10 +997,12 @@ function AssignmentView({
             ? `Submitted locally on ${new Date(existing.submittedAt).toLocaleString()}.${latest === draft ? " You changed it after that." : ""}`
             : "")}
       </p>
-      <p>
-        What you type is kept on this device. File names and metadata are saved;
-        file contents are not uploaded. Instructor delivery requires a future
-        host platform.
+      <p className="assignment-note">
+        Your work stays in this browser
+        {submission.modes.includes("file")
+          ? ", with the names of the files and not the files themselves"
+          : ""}
+        . Nothing is sent to a teacher.
       </p>
     </section>
   );

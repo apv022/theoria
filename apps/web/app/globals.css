@@ -5779,3 +5779,20 @@ progress.reader-progress-bar::-moz-progress-bar {
 .library-carry p {
   margin: 0 0 0.6rem;
 }
+
+/* A file field is as wide as its button and "No file chosen", whatever the screen is. */
+input[type="file"] {
+  max-width: 100%;
+  min-width: 0;
+}
+.assignment-ui label {
+  grid-template-columns: minmax(0, 1fr);
+}
+.assignment-ui dd,
+.assignment-ui p {
+  overflow-wrap: anywhere;
+}
+.assignment-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
