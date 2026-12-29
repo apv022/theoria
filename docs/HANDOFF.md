@@ -25,8 +25,8 @@ Branch `feature/sol-app`, on top of `audit/hosted` at `9beafe7`. Not pushed, not
   mcf-go has a tag, use it.
 - Tested in real Sols on one Linux machine: studying, restart and crash, sharing between people, a second device, install
   and `sol update --apps` with a test key through a stand-in for github.com, going back, bad packages.
-- Only simulated: Android (Chromium with a touch screen, Android's name and Sol's inset variables). Only built, never run:
-  linux/arm64 and macOS. The release workflow has only been linted.
+- Only simulated: Android (Chromium with a touch screen, Android's name and Sol's inset variables). linux/arm64 ran the study test under qemu, macOS
+  packages were only built. The release workflow has only been linted.
 - Sol lets no Android phone run an app's program, so a phone opens the page of a computer. If Sol gains apps that come
   with it (like Notes) or an app is made as an APK with its own page, `internal/` can be used as it is.
 - The studio's checks run in the program: only files it doesn't have are sent, by hash (`/x/missing`, `/x/file`).
