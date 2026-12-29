@@ -1,4 +1,4 @@
-import { ReaderExperience } from "@/components/reader-experience";
+import { AddressedReader } from "@/components/addressed";
 import type { Metadata } from "next";
 
 interface Props {
@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Studio preview" };
 export default async function PreviewLessonPage({ params }: Props) {
   const { packageId, lessonId } = await params;
   return (
-    <ReaderExperience
+    <AddressedReader
       packageId={decodeURIComponent(packageId)}
       lessonId={decodeURIComponent(lessonId)}
       mode="preview"

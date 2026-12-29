@@ -235,13 +235,13 @@ set local role anon;
 select set_config('request.jwt.claim.sub', '', true);
 select results_eq(
   'select slug from public.packages order by slug',
-  array['public-course'::text, 'unlisted-course'::text],
-  'anonymous readers see public and direct-access unlisted metadata'
+  array['public-course'::text],
+  'anonymous readers can list public packages only'
 );
 select results_eq(
   'select count(*) from public.package_versions',
-  array[2::bigint],
-  'anonymous readers see versions of public and unlisted packages'
+  array[1::bigint],
+  'anonymous readers can list versions of public packages only'
 );
 select results_eq(
   $$select count(*) from storage.objects
@@ -269,8 +269,8 @@ select set_config(
 );
 select results_eq(
   'select slug from public.packages order by slug',
-  array['public-course'::text, 'unlisted-course'::text],
-  'another user cannot read private package metadata'
+  array['public-course'::text],
+  'another user cannot list private or unlisted packages'
 );
 select results_eq(
   $$select count(*) from storage.objects

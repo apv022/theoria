@@ -1618,6 +1618,15 @@ function ReaderCoursePresentation({
   );
 }
 
+export function ReaderLoading() {
+  return (
+    <div className="reader-loading" aria-busy="true">
+      <Image src="/theoria-mark.svg" width={64} height={64} alt="" />
+      <h1>Opening your local package…</h1>
+    </div>
+  );
+}
+
 class ReaderProblem extends Error {}
 
 /** Both copies are from this browser, so a restart that only one of them knows of drops nothing. */
@@ -1918,29 +1927,8 @@ export function ReaderExperience({
     [commit, mode, packageId],
   );
 
-  useEffect(() => {
-    if (
-      !course ||
-      mode === "preview" ||
-      !("serviceWorker" in navigator) ||
-      process.env.NODE_ENV !== "production"
-    )
-      return;
-    const urls = lessonsOf(course).map((lesson) =>
-      lessonAddress(packageId, lesson.id),
-    );
-    void navigator.serviceWorker.ready.then((registration) => {
-      registration.active?.postMessage({ type: "CACHE_URLS", urls });
-    });
-  }, [course, mode, packageId]);
-
   if (status.state === "loading") {
-    return (
-      <div className="reader-loading" aria-busy="true">
-        <Image src="/theoria-mark.svg" width={64} height={64} alt="" />
-        <h1>Opening your local package…</h1>
-      </div>
-    );
+    return <ReaderLoading />;
   }
   if (status.state === "error") {
     return (
