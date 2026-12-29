@@ -1,10 +1,10 @@
 // Opens every lesson of every course in COURSES at 390 and 1280 pixels, light and dark, and lists what is wrong with it:
-// errors, pictures, formulas, links or Markdown that didn't work, and anything wider than the window.
-//   COURSES=/folder/with/*.mcf.zip   SHOTS=/folder   (default: the course in testdata)
+// errors, pictures, formulas, links, Markdown or figures that didn't work, and anything wider than the window.
+//   COURSES=/folder/with/*.mcf.zip   SHOTS=/folder   (default: the course in testdata and the two of MCF 1.2)
 import fs from "node:fs";
 import path from "node:path";
-import { lessonsOf, testdata, zipSync } from "./course.mjs";
-import { equal, startBrowser, startSols, steps } from "./stage.mjs";
+import { fixture, lessonsOf, testdata, zipSync } from "./course.mjs";
+import { equal, startBrowser, startSols, steps, wait } from "./stage.mjs";
 
 const stage = startSols();
 const browser = await startBrowser();
@@ -13,6 +13,16 @@ const { step, finish } = steps(browser);
 /** Runs in the page. */
 const audit = async () => {
   const root = document.querySelector(".reader-lesson");
+  // The runtime for figures comes when a lesson needs it.
+  for (let tries = 0; tries < 200; tries++) {
+    if (
+      ![...root.querySelectorAll(".reader-figure, .reader-own-input")].some(
+        (item) => !item.querySelector(".mcf-ui"),
+      )
+    )
+      break;
+    await new Promise((done) => setTimeout(done, 50));
+  }
   const images = [...root.querySelectorAll(".reader-rich img")];
   for (const image of images) image.loading = "eager";
   await Promise.all(
@@ -29,6 +39,11 @@ const audit = async () => {
     if (!image.alt)
       found.push(`picture without a description ${image.getAttribute("src")}`);
   }
+  for (const item of root.querySelectorAll(
+    ".mcf-notice:not([hidden]), .offline-limit[role=note]",
+  ))
+    if (item.getClientRects().length)
+      found.push(`notice ${item.textContent.slice(0, 100)}`);
   for (const item of root.querySelectorAll(
     '.katex-error, .math-error, .katex [style*="cc0000"]',
   ))
@@ -49,7 +64,7 @@ const audit = async () => {
   const over = document.documentElement.scrollWidth - width;
   if (over > 0) found.push(`${over} px wider than the window`);
   for (const item of root.querySelectorAll(
-    ".katex-display, pre, table, img, h1, h2, h3, p, li, button, input, label",
+    ".katex-display, pre, table, img, h1, h2, h3, p, li, button, input, label, .mcf-ui, .mcf-panel, .mcf-svg",
   )) {
     const box = item.getBoundingClientRect();
     if (!box.width || box.right <= width + 1) continue;
@@ -62,7 +77,7 @@ const audit = async () => {
       );
   }
   for (const item of root.querySelectorAll(
-    "button, a.button, .reader-option",
+    "button:not(.mcf-ui *), a.button, .reader-option",
   )) {
     const box = item.getBoundingClientRect();
     if (box.height && box.height < 32)
@@ -72,9 +87,12 @@ const audit = async () => {
   }
   return {
     title: root.querySelector("h1").textContent,
-    questions: root.querySelectorAll(".reader-question").length,
+    // Those of steps count for nothing and aren't in the list.
+    questions: root.querySelectorAll(".reader-question:not(.mcf-step-check *)")
+      .length,
     activities: root.querySelectorAll(".reader-activity").length,
     images: images.length,
+    figures: root.querySelectorAll(".mcf-figure").length,
     found,
   };
 };
@@ -88,11 +106,14 @@ try {
       if (name.endsWith(".mcf.zip"))
         await ada.do("import", "--path", path.join(folder, name));
   } else {
-    fs.writeFileSync(
-      path.join(ada.dir, "showcase.mcf.zip"),
-      zipSync(testdata("feature-showcase")),
-    );
-    await ada.do("import", "--path", path.join(ada.dir, "showcase.mcf.zip"));
+    for (const files of [
+      testdata("feature-showcase"),
+      fixture("interactive-showcase"),
+      fixture("new-questions-1.2"),
+    ]) {
+      fs.writeFileSync(path.join(ada.dir, "course.mcf.zip"), zipSync(files));
+      await ada.do("import", "--path", path.join(ada.dir, "course.mcf.zip"));
+    }
   }
   const url = await ada.open();
   for (const { key } of await ada.do("library"))
@@ -117,6 +138,8 @@ try {
         const wrong = [];
         const times = [];
         let images = 0;
+        let figures = 0;
+        let moved = 0;
         await page.goto(`${url}read/${key}/${lessons[0].id}`);
         for (const [index, lesson] of lessons.entries()) {
           if (index)
@@ -141,6 +164,30 @@ try {
           else await page.locator(".reader-lesson h1").waitFor();
           const seen = await page.evaluate(audit);
           images += seen.images;
+          figures += seen.figures;
+          if (process.env.SHOTS && seen.figures)
+            await page.screenshot({
+              path: path.join(
+                process.env.SHOTS,
+                `sol-${name.replace(" ", "-")}-${String(index + 1).padStart(2, "0")}-${lesson.id}.png`,
+              ),
+              fullPage: true,
+            });
+          // Each figure with a slider follows it.
+          for (const figure of await page.locator(".mcf-figure").all()) {
+            const slider = figure.getByRole("slider").first();
+            if (!(await slider.count())) continue;
+            const before = await figure.innerHTML();
+            await slider.focus();
+            for (const key of ["ArrowRight", "ArrowLeft", "ArrowLeft"]) {
+              await page.keyboard.press(key);
+              await wait(40);
+              if ((await figure.innerHTML()) !== before) break;
+            }
+            if ((await figure.innerHTML()) === before)
+              seen.found.push("a slider changes nothing");
+            else moved++;
+          }
           const asked = lesson.activities.reduce(
             (sum, activity) =>
               sum + (activity.question_pool_size ?? activity.questions.length),
@@ -156,7 +203,7 @@ try {
         }
         times.sort((a, b) => a - b);
         console.log(
-          `     ${lessons.length} lessons, ${images} pictures, next lesson ${times[times.length >> 1] ?? "-"} ms (most ${times.at(-1) ?? "-"})`,
+          `     ${lessons.length} lessons, ${images} pictures, ${figures} figures (${moved} moved by a slider), next lesson ${times[times.length >> 1] ?? "-"} ms (most ${times.at(-1) ?? "-"})`,
         );
         for (const item of wrong.slice(0, 15)) console.log(`     ${item}`);
         await page.context().close();

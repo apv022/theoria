@@ -48,7 +48,10 @@ export const pick = (name, bytes) => ({
 });
 
 export const lessonsOf = (course) =>
-  (course.chapters ?? []).flatMap((chapter) => chapter.lessons);
+  course.lesson
+    ? [course.lesson]
+    : (course.lessons ??
+      (course.chapters ?? []).flatMap((chapter) => chapter.lessons));
 
 /** A right and a wrong answer, or a complete and an incomplete one where nothing is right or wrong. */
 export function answers(q) {
