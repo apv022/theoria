@@ -2,7 +2,17 @@ import { useRef, useState } from "react";
 import { act, put } from "../api";
 import { look, pairedPhone, setLook, type Look } from "../look";
 import { refresh, useApp } from "../state";
-import { ask, attempt, choose, count, Dialog, Button, Icon, PageHead, say } from "../parts/ui";
+import {
+  ask,
+  attempt,
+  choose,
+  count,
+  Dialog,
+  Button,
+  Icon,
+  PageHead,
+  say,
+} from "../parts/ui";
 import Link from "../shims/next-link";
 
 const themes = [
@@ -27,7 +37,11 @@ function Choice<T extends string>({
   readonly title: string;
   readonly description?: string;
   readonly value: T;
-  readonly options: readonly { readonly value: T; readonly label: string; readonly hint?: string }[];
+  readonly options: readonly {
+    readonly value: T;
+    readonly label: string;
+    readonly hint?: string;
+  }[];
   readonly onChange: (value: T) => void;
 }) {
   return (
@@ -36,16 +50,22 @@ function Choice<T extends string>({
       className="ui-setting"
       aria-haspopup="menu"
       onClick={(event) => {
-        void choose(event.currentTarget, { title, value, options }).then((next) => {
-          if (next !== null) onChange(next);
-        });
+        void choose(event.currentTarget, { title, value, options }).then(
+          (next) => {
+            if (next !== null) onChange(next);
+          },
+        );
       }}
     >
       <span className="ui-setting-text">
         <span className="ui-setting-title">{title}</span>
-        {description ? <span className="ui-setting-desc">{description}</span> : null}
+        {description ? (
+          <span className="ui-setting-desc">{description}</span>
+        ) : null}
       </span>
-      <span className="ui-setting-value">{options.find((option) => option.value === value)?.label}</span>
+      <span className="ui-setting-value">
+        {options.find((option) => option.value === value)?.label}
+      </span>
       <Icon name="chevron-down" />
     </button>
   );
@@ -61,7 +81,11 @@ interface Restored {
 export function Settings() {
   const { state } = useApp();
   const [value, setValue] = useState<Look>(look);
-  const [restore, setRestore] = useState<{ readonly file: string; readonly name: string; readonly found: Restored }>();
+  const [restore, setRestore] = useState<{
+    readonly file: string;
+    readonly name: string;
+    readonly found: Restored;
+  }>();
   const input = useRef<HTMLInputElement>(null);
   const change = (next: Partial<Look>) => setValue(setLook(next));
   return (
@@ -72,12 +96,24 @@ export function Settings() {
           Appearance
         </h2>
         <div className="ui-settings-group">
-          <Choice title="Theme" value={value.theme} options={themes} onChange={(theme) => change({ theme })} />
-          <Choice title="Text size in lessons" value={value.text} options={textSizes} onChange={(text) => change({ text })} />
+          <Choice
+            title="Theme"
+            value={value.theme}
+            options={themes}
+            onChange={(theme) => change({ theme })}
+          />
+          <Choice
+            title="Text size in lessons"
+            value={value.text}
+            options={textSizes}
+            onChange={(text) => change({ text })}
+          />
           <label className="ui-setting">
             <span className="ui-setting-text">
               <span className="ui-setting-title">Wide lessons</span>
-              <span className="ui-setting-desc">Use more of a large window. Long lines are harder to read.</span>
+              <span className="ui-setting-desc">
+                Use more of a large window. Long lines are harder to read.
+              </span>
             </span>
             <input
               className="ui-switch"
@@ -100,16 +136,22 @@ export function Settings() {
             <span className="ui-setting-text">
               <span className="ui-setting-title">Save a backup</span>
               <span className="ui-setting-desc">
-                Answers, scores, handed-in files, bookmarks and notes of every course, in one file. The courses themselves
-                are not in it.
+                Answers, scores, handed-in files, bookmarks and notes of every
+                course, in one file. The courses themselves are not in it.
               </span>
             </span>
             <Icon name="download" />
           </a>
-          <button type="button" className="ui-setting" onClick={() => input.current?.click()}>
+          <button
+            type="button"
+            className="ui-setting"
+            onClick={() => input.current?.click()}
+          >
             <span className="ui-setting-text">
               <span className="ui-setting-title">Restore a backup</span>
-              <span className="ui-setting-desc">Adds what is in the file. Newer work here stays.</span>
+              <span className="ui-setting-desc">
+                Adds what is in the file. Newer work here stays.
+              </span>
             </span>
             <Icon name="upload" />
           </button>
@@ -136,8 +178,12 @@ export function Settings() {
               }
             >
               <span className="ui-setting-text">
-                <span className="ui-setting-title">Delete records of {item.title}</span>
-                <span className="ui-setting-desc">This course is no longer in your library.</span>
+                <span className="ui-setting-title">
+                  Delete records of {item.title}
+                </span>
+                <span className="ui-setting-desc">
+                  This course is no longer in your library.
+                </span>
               </span>
               <Icon name="trash" />
             </button>
@@ -155,13 +201,21 @@ export function Settings() {
             if (!file) return;
             void attempt(async () => {
               const sent = await put<{ file: string }>("/x/file", file);
-              setRestore({ file: sent.file, name: file.name, found: await act<Restored>("restore", { file: sent.file }, { dry: true }) });
+              setRestore({
+                file: sent.file,
+                name: file.name,
+                found: await act<Restored>(
+                  "restore",
+                  { file: sent.file },
+                  { dry: true },
+                ),
+              });
             });
           }}
         />
         <p className="ui-settings-foot">
-          Everything is kept in your Sol and stays in step on your own devices. Nobody else can read it, also not the people
-          you share a course with.
+          Everything is kept in your Sol and stays in step on your own devices.
+          Nobody else can read it, also not the people you share a course with.
         </p>
       </section>
 
@@ -174,18 +228,27 @@ export function Settings() {
             <span className="ui-setting-text">
               <span className="ui-setting-title">Shared courses</span>
             </span>
-            <span className="ui-setting-value">{state ? state.shares.length : ""}</span>
+            <span className="ui-setting-value">
+              {state ? state.shares.length : ""}
+            </span>
           </Link>
           <div className="ui-setting">
             <span className="ui-setting-text">
               <span className="ui-setting-title">Theoria {state?.version}</span>
               <span className="ui-setting-desc">
                 Running on {state?.me.device || "this device"}
-                {pairedPhone ? ", opened from here" : ""}. Reads courses in MCF 1.0 and 1.1 (mcf-go {state?.engine}).
+                {pairedPhone ? ", opened from here" : ""}. Reads courses in MCF
+                1.0 and 1.1 (mcf-go {state?.engine}).
               </span>
             </span>
           </div>
-          <a className="ui-setting" href="/licences.txt" target="_blank" rel="noreferrer" data-chevron="">
+          <a
+            className="ui-setting"
+            href="/licences.txt"
+            target="_blank"
+            rel="noreferrer"
+            data-chevron=""
+          >
             <span className="ui-setting-text">
               <span className="ui-setting-title">Licences</span>
             </span>
@@ -193,10 +256,12 @@ export function Settings() {
           {state?.skipped ? (
             <div className="ui-setting">
               <span className="ui-setting-text">
-                <span className="ui-setting-title">{count(state.skipped, "entry", "entries")} could not be read</span>
+                <span className="ui-setting-title">
+                  {count(state.skipped, "entry", "entries")} could not be read
+                </span>
                 <span className="ui-setting-desc">
-                  Something in Theoria&apos;s storage is damaged or from a newer version. It was left alone and everything else
-                  works.
+                  Something in Theoria&apos;s storage is damaged or from a newer
+                  version. It was left alone and everything else works.
                 </span>
               </span>
             </div>
@@ -218,7 +283,9 @@ export function Settings() {
                 disabled={!restore.found.records}
                 onClick={() =>
                   void attempt(async () => {
-                    const done = await act<Restored>("restore", { file: restore.file });
+                    const done = await act<Restored>("restore", {
+                      file: restore.file,
+                    });
                     setRestore(undefined);
                     await refresh();
                     say(`${count(done.records, "record")} restored.`);
@@ -235,7 +302,9 @@ export function Settings() {
             {restore.found.records
               ? `This brings back ${count(restore.found.records, "record")} in ${count(restore.found.courses, "course")}${restore.found.files ? ` and ${count(restore.found.files, "file")}` : ""}.`
               : "Everything in this backup is here already."}
-            {restore.found.kept ? ` ${count(restore.found.kept, "record")} here ${restore.found.kept === 1 ? "is" : "are"} newer and stay${restore.found.kept === 1 ? "s" : ""}.` : ""}
+            {restore.found.kept
+              ? ` ${count(restore.found.kept, "record")} here ${restore.found.kept === 1 ? "is" : "are"} newer and stay${restore.found.kept === 1 ? "s" : ""}.`
+              : ""}
           </p>
         </Dialog>
       ) : null}

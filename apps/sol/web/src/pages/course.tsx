@@ -7,7 +7,18 @@ import Link from "../shims/next-link";
 import { Cover } from "../parts/cover";
 import { onChange, refresh, useApp } from "../state";
 import { ShareDialog } from "../parts/share";
-import { attempt, Button, count, duration, Empty, Icon, More, PageHead, Progress, size } from "../parts/ui";
+import {
+  attempt,
+  Button,
+  count,
+  duration,
+  Empty,
+  Icon,
+  More,
+  PageHead,
+  Progress,
+  size,
+} from "../parts/ui";
 import { removeCourse, restartCourse, rollback } from "../parts/course-actions";
 import { download, editCopy } from "./library";
 import type { LearnerProgress } from "@theoria/package-model";
@@ -16,7 +27,11 @@ import type { LearnerProgress } from "@theoria/package-model";
 export function CoursePage({ id }: { readonly id: string }) {
   const { state } = useApp();
   const course = state?.library.find((item) => item.key === id);
-  const [open, setOpen] = useState<{ readonly structure?: ReaderStructure; readonly progress?: LearnerProgress; readonly error?: string }>({});
+  const [open, setOpen] = useState<{
+    readonly structure?: ReaderStructure;
+    readonly progress?: LearnerProgress;
+    readonly error?: string;
+  }>({});
   const [marks, setMarks] = useState<readonly Mark[]>([]);
   const [sharing, setSharing] = useState(false);
   const blob = course?.blob;
@@ -25,16 +40,27 @@ export function CoursePage({ id }: { readonly id: string }) {
     let current = true;
     const load = () => {
       const key = encodeURIComponent(id);
-      Promise.all([get<ReaderPackage>(`/x/course/${key}`), get<LearnerProgress>(`/x/learn/${key}`)]).then(
+      Promise.all([
+        get<ReaderPackage>(`/x/course/${key}`),
+        get<LearnerProgress>(`/x/learn/${key}`),
+      ]).then(
         ([value, progress]) => {
           const structure = toReaderStructure(value);
-          if (current) setOpen(structure ? { structure, progress } : { error: "This package can't be studied." });
+          if (current)
+            setOpen(
+              structure
+                ? { structure, progress }
+                : { error: "This package can't be studied." },
+            );
         },
         (reason: unknown) => {
           if (current) setOpen({ error: explain(reason) });
         },
       );
-      Promise.all([act<Mark[]>("bookmark.list", { course: id }), act<Mark[]>("note.list", { course: id })]).then(
+      Promise.all([
+        act<Mark[]>("bookmark.list", { course: id }),
+        act<Mark[]>("note.list", { course: id }),
+      ]).then(
         (lists) => {
           if (current) setMarks(lists.flat());
         },
@@ -72,7 +98,14 @@ export function CoursePage({ id }: { readonly id: string }) {
     return (
       <main className="page">
         <PageHead title="Not in your library" />
-        <Empty title="This course isn't here" actions={<Link className="ui-button" data-variant="primary" href="/">Go to the library</Link>}>
+        <Empty
+          title="This course isn't here"
+          actions={
+            <Link className="ui-button" data-variant="primary" href="/">
+              Go to the library
+            </Link>
+          }
+        >
           It may have been removed on another of your devices.
         </Empty>
       </main>
@@ -95,16 +128,25 @@ export function CoursePage({ id }: { readonly id: string }) {
               label="More for this course"
               items={[
                 { label: "Save the course file", run: () => download(course) },
-                { label: "Edit a copy in the studio", run: () => void editCopy(course) },
+                {
+                  label: "Edit a copy in the studio",
+                  run: () => void editCopy(course),
+                },
                 course.previous && {
                   label: "Go back a version",
                   hint: `To ${course.previous.version || "the one before"}`,
                   run: () => void rollback(course),
                 },
-                course.started && { label: "Start again", run: () => void restartCourse(course) },
+                course.started && {
+                  label: "Start again",
+                  run: () => void restartCourse(course),
+                },
                 {
                   label: "Remove",
-                  run: () => void removeCourse(course).then((gone) => gone && navigate("/")),
+                  run: () =>
+                    void removeCourse(course).then(
+                      (gone) => gone && navigate("/"),
+                    ),
                 },
               ]}
             />
@@ -113,13 +155,21 @@ export function CoursePage({ id }: { readonly id: string }) {
       />
       <div className="ui-split about-course">
         <div className="ui-stack">
-          {course.description ? <p className="lede">{course.description}</p> : null}
+          {course.description ? (
+            <p className="lede">{course.description}</p>
+          ) : null}
           {open.error ? (
             <div className="ui-alert" data-tone="danger" role="alert">
               <p>{open.error}</p>
             </div>
           ) : null}
-          {open.structure ? <Contents id={id} structure={open.structure} progress={open.progress} /> : null}
+          {open.structure ? (
+            <Contents
+              id={id}
+              structure={open.structure}
+              progress={open.progress}
+            />
+          ) : null}
           {marks.length ? (
             <section aria-labelledby="marks-title">
               <h2 id="marks-title">Bookmarks and notes</h2>
@@ -127,11 +177,28 @@ export function CoursePage({ id }: { readonly id: string }) {
             </section>
           ) : null}
         </div>
-        <aside className="ui-stack" data-sticky="" aria-label="About this course">
+        <aside
+          className="ui-stack"
+          data-sticky=""
+          aria-label="About this course"
+        >
           <Cover course={course} />
-          <Progress percent={course.percent} label={`${course.percent}% complete`} />
-          <Link className="ui-button" data-variant="primary" data-size="lg" data-block="" href={course.path}>
-            {course.percent === 100 ? "Open again" : course.started ? "Continue" : "Start"}
+          <Progress
+            percent={course.percent}
+            label={`${course.percent}% complete`}
+          />
+          <Link
+            className="ui-button"
+            data-variant="primary"
+            data-size="lg"
+            data-block=""
+            href={course.path}
+          >
+            {course.percent === 100
+              ? "Open again"
+              : course.started
+                ? "Continue"
+                : "Start"}
           </Link>
           <p className="ui-hint">
             {course.started
@@ -148,7 +215,9 @@ export function CoursePage({ id }: { readonly id: string }) {
           </dl>
         </aside>
       </div>
-      {sharing ? <ShareDialog course={course} onClose={() => setSharing(false)} /> : null}
+      {sharing ? (
+        <ShareDialog course={course} onClose={() => setSharing(false)} />
+      ) : null}
     </main>
   );
 }
@@ -169,19 +238,27 @@ function Contents({
       </h2>
       {structure.chapters.map((chapter) => (
         <section className="chapter" key={chapter.id}>
-          {structure.chapters.length > 1 || chapter.title !== structure.title ? <h3>{chapter.title}</h3> : null}
+          {structure.chapters.length > 1 ||
+          chapter.title !== structure.title ? (
+            <h3>{chapter.title}</h3>
+          ) : null}
           <ol className="lesson-list">
             {chapter.lessons.map((lesson) => {
               const done = progress?.lessons[lesson.id];
               return (
                 <li key={lesson.id}>
                   <Link href={readUrl(id, lesson.id)}>
-                    <span className="lesson-state" data-done={done || undefined}>
+                    <span
+                      className="lesson-state"
+                      data-done={done || undefined}
+                    >
                       {done ? <Icon name="check" /> : null}
                     </span>
                     <span>
                       {lesson.title}
-                      {done ? <span className="ui-visually-hidden">, complete</span> : null}
+                      {done ? (
+                        <span className="ui-visually-hidden">, complete</span>
+                      ) : null}
                     </span>
                   </Link>
                 </li>
@@ -194,7 +271,13 @@ function Contents({
   );
 }
 
-export function Marks({ list, withCourse = false }: { readonly list: readonly Mark[]; readonly withCourse?: boolean }) {
+export function Marks({
+  list,
+  withCourse = false,
+}: {
+  readonly list: readonly Mark[];
+  readonly withCourse?: boolean;
+}) {
   const remove = (mark: Mark) =>
     void attempt(async () => {
       if (mark.id.includes(":") || mark.id === mark.lesson)
@@ -211,7 +294,14 @@ export function Marks({ list, withCourse = false }: { readonly list: readonly Ma
       {list.map((mark) => (
         <li key={`${mark.course} ${mark.id}`}>
           <div className="ui-row mark">
-            <Icon name={mark.quote || (mark.text && mark.id !== mark.lesson && !mark.id.includes(":")) ? "note" : "bookmark"} />
+            <Icon
+              name={
+                mark.quote ||
+                (mark.text && mark.id !== mark.lesson && !mark.id.includes(":"))
+                  ? "note"
+                  : "bookmark"
+              }
+            />
             <div className="ui-row-main">
               {mark.gone ? (
                 <span className="ui-row-title">{mark.title}</span>
@@ -221,15 +311,25 @@ export function Marks({ list, withCourse = false }: { readonly list: readonly Ma
                 </Link>
               )}
               {mark.quote ? <q>{mark.quote}</q> : null}
-              {mark.text ? <span className="mark-text">{mark.text}</span> : null}
+              {mark.text ? (
+                <span className="mark-text">{mark.text}</span>
+              ) : null}
               {withCourse || mark.gone ? (
                 <span className="ui-row-meta">
                   {withCourse ? mark.course_title : ""}
-                  {mark.gone ? " This place is not in the current version." : ""}
+                  {mark.gone
+                    ? " This place is not in the current version."
+                    : ""}
                 </span>
               ) : null}
             </div>
-            <button type="button" className="ui-button ui-icon-button" data-variant="quiet" aria-label={`Delete: ${mark.title}`} onClick={() => remove(mark)}>
+            <button
+              type="button"
+              className="ui-button ui-icon-button"
+              data-variant="quiet"
+              aria-label={`Delete: ${mark.title}`}
+              onClick={() => remove(mark)}
+            >
               <Icon name="trash" />
             </button>
           </div>

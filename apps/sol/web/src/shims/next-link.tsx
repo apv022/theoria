@@ -7,7 +7,10 @@ export default function Link({
   onClick,
   replace,
   ...rest
-}: AnchorHTMLAttributes<HTMLAnchorElement> & { readonly href: string; readonly replace?: boolean }) {
+}: AnchorHTMLAttributes<HTMLAnchorElement> & {
+  readonly href: string;
+  readonly replace?: boolean;
+}) {
   return (
     <a
       {...rest}

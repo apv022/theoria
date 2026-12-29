@@ -18,21 +18,30 @@ export function guardLeaving(next: Guard): () => void {
   };
 }
 
-export function navigate(href: string, options: { readonly replace?: boolean; readonly keep?: boolean } = {}): void {
+export function navigate(
+  href: string,
+  options: { readonly replace?: boolean; readonly keep?: boolean } = {},
+): void {
   const url = new URL(href, location.href);
   if (url.origin !== location.origin) {
     location.assign(url);
     return;
   }
-  const same = url.pathname === location.pathname && url.search === location.search;
+  const same =
+    url.pathname === location.pathname && url.search === location.search;
   if (!same && guard && !guard()) return;
   const next = url.pathname + url.search + url.hash;
-  if (next !== current) history[options.replace ? "replaceState" : "pushState"](null, "", next);
+  if (next !== current)
+    history[options.replace ? "replaceState" : "pushState"](null, "", next);
   tell();
   if (!same && !options.keep) {
     scrollTo(0, 0);
     // The next page is read from its heading, not from wherever the old one had the focus.
-    requestAnimationFrame(() => document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true }));
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>("main h1")
+        ?.focus({ preventScroll: true }),
+    );
   }
 }
 

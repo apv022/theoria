@@ -23,7 +23,12 @@ declare module "*/ui-kit/js/choice.js" {
     options: {
       title?: string;
       value?: T;
-      options: readonly { value: T; label: string; hint?: string; disabled?: boolean }[];
+      options: readonly {
+        value: T;
+        label: string;
+        hint?: string;
+        disabled?: boolean;
+      }[];
     },
   ): Promise<T | null>;
 }

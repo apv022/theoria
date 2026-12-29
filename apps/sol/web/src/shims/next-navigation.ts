@@ -13,4 +13,5 @@ export const useRouter = () =>
     [],
   );
 export const usePathname = (): string => useLocation().pathname;
-export const useSearchParams = (): URLSearchParams => useLocation().searchParams;
+export const useSearchParams = (): URLSearchParams =>
+  useLocation().searchParams;

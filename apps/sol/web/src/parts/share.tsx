@@ -10,19 +10,34 @@ interface Person {
 }
 
 /** Chooses which contacts may take a course. */
-export function ShareDialog({ course, onClose }: { readonly course: Course; readonly onClose: () => void }) {
+export function ShareDialog({
+  course,
+  onClose,
+}: {
+  readonly course: Course;
+  readonly onClose: () => void;
+}) {
   const { state } = useApp();
   const [people, setPeople] = useState<readonly Person[]>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<string>();
   useEffect(() => {
-    get<Person[]>("/x/people").then(setPeople, (reason: unknown) => setError(explain(reason)));
+    get<Person[]>("/x/people").then(setPeople, (reason: unknown) =>
+      setError(explain(reason)),
+    );
   }, []);
-  const shares = (state?.shares ?? []).filter((share) => share.direction === "out" && share.key === course.key);
+  const shares = (state?.shares ?? []).filter(
+    (share) => share.direction === "out" && share.key === course.key,
+  );
   const older = shares.filter((share) => share.state === "older");
   const change = async (person: Person, on: boolean) => {
     setBusy(person.id);
-    await attempt(() => act(on ? "share" : "unshare", { course: course.key, people: [person.id] }));
+    await attempt(() =>
+      act(on ? "share" : "unshare", {
+        course: course.key,
+        people: [person.id],
+      }),
+    );
     await refresh();
     setBusy(undefined);
   };
@@ -37,12 +52,16 @@ export function ShareDialog({ course, onClose }: { readonly course: Course; read
       }
     >
       <p>
-        Who you choose can add <strong>{course.title}</strong> to their own Theoria. They get the course and nothing
-        about your answers, scores or notes.
+        Who you choose can add <strong>{course.title}</strong> to their own
+        Theoria. They get the course and nothing about your answers, scores or
+        notes.
       </p>
       {error ? <p role="alert">{error}</p> : null}
       {people && !people.length ? (
-        <p>You have no contacts in Sol yet. Pair with somebody in Sol first, then they show up here.</p>
+        <p>
+          You have no contacts in Sol yet. Pair with somebody in Sol first, then
+          they show up here.
+        </p>
       ) : null}
       {people?.length ? (
         <div className="ui-settings-group">
@@ -59,7 +78,9 @@ export function ShareDialog({ course, onClose }: { readonly course: Course; read
                   role="switch"
                   checked={on}
                   disabled={busy !== undefined}
-                  onChange={(event) => void change(person, event.target.checked)}
+                  onChange={(event) =>
+                    void change(person, event.target.checked)
+                  }
                 />
               </label>
             );
@@ -69,14 +90,18 @@ export function ShareDialog({ course, onClose }: { readonly course: Course; read
       {older.length ? (
         <div className="ui-alert">
           <p>
-            {older.map((share) => share.name).join(", ")} still {older.length === 1 ? "sees" : "see"} version{" "}
+            {older.map((share) => share.name).join(", ")} still{" "}
+            {older.length === 1 ? "sees" : "see"} version{" "}
             {older[0]!.version || "from before"}.
           </p>
           <Button
             size="sm"
             onClick={() =>
               void attempt(async () => {
-                await act("share", { course: course.key, people: older.map((share) => share.person) });
+                await act("share", {
+                  course: course.key,
+                  people: older.map((share) => share.person),
+                });
                 await refresh();
                 say("The new version is shared.");
               })
@@ -86,7 +111,10 @@ export function ShareDialog({ course, onClose }: { readonly course: Course; read
           </Button>
         </div>
       ) : null}
-      <p className="ui-hint">Turning it off stops the offer. A copy somebody already took stays theirs.</p>
+      <p className="ui-hint">
+        Turning it off stops the offer. A copy somebody already took stays
+        theirs.
+      </p>
     </Dialog>
   );
 }

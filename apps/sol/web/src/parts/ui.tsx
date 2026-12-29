@@ -12,14 +12,19 @@ import { explain } from "../api";
 export { confirm as ask } from "../../vendor/ui-kit/js/dialog.js";
 export { choose };
 
-export const say = (message: string, action?: { label: string; onAction?: () => void }): void => {
+export const say = (
+  message: string,
+  action?: { label: string; onAction?: () => void },
+): void => {
   kitToast(message, action ? { action, timeout: 9000 } : {});
 };
 export const complain = (reason: unknown): void => {
   kitToast(explain(reason), { tone: "danger" });
 };
 /** Runs something and says so when it fails. */
-export const attempt = async (work: () => Promise<unknown>): Promise<boolean> => {
+export const attempt = async (
+  work: () => Promise<unknown>,
+): Promise<boolean> => {
   try {
     await work();
     return true;
@@ -101,7 +106,11 @@ export function More({
 }: {
   readonly label: string;
   readonly items: readonly (
-    | { readonly label: string; readonly hint?: string; readonly run: () => void }
+    | {
+        readonly label: string;
+        readonly hint?: string;
+        readonly run: () => void;
+      }
     | false
     | undefined
   )[];
@@ -117,7 +126,11 @@ export function More({
         void choose(event.currentTarget, {
           title: label,
           value: -1,
-          options: list.map((item, value) => ({ value, label: item.label, ...(item.hint ? { hint: item.hint } : {}) })),
+          options: list.map((item, value) => ({
+            value,
+            label: item.label,
+            ...(item.hint ? { hint: item.hint } : {}),
+          })),
         }).then((index) => {
           if (index !== null) list[index]?.run();
         });
@@ -189,7 +202,11 @@ export function Empty({
     <div className="ui-empty">
       <h2>{title}</h2>
       {children ? <p>{children}</p> : null}
-      {actions ? <div className="ui-actions" data-align="center">{actions}</div> : null}
+      {actions ? (
+        <div className="ui-actions" data-align="center">
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -220,8 +237,21 @@ export function PageHead({
   );
 }
 
-export function Progress({ percent, label }: { readonly percent: number; readonly label: string }) {
-  return <progress className="ui-progress" max={100} value={percent} aria-label={label} />;
+export function Progress({
+  percent,
+  label,
+}: {
+  readonly percent: number;
+  readonly label: string;
+}) {
+  return (
+    <progress
+      className="ui-progress"
+      max={100}
+      value={percent}
+      aria-label={label}
+    />
+  );
 }
 
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
@@ -239,17 +269,31 @@ export function ago(ms: number): string {
   return "just now";
 }
 
-export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many = `${one}s`): string =>
+  `${n} ${n === 1 ? one : many}`;
 
 export const size = (bytes: number): string =>
-  bytes < 1000 ? `${bytes} B` : bytes < 1e6 ? `${Math.round(bytes / 1e3)} KB` : `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+  bytes < 1000
+    ? `${bytes} B`
+    : bytes < 1e6
+      ? `${Math.round(bytes / 1e3)} KB`
+      : `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
 
 export function duration(iso: string | undefined): string | undefined {
-  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?)?$/.exec(iso ?? "");
+  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?)?$/.exec(
+    iso ?? "",
+  );
   if (!match) return undefined;
-  const [days, hours, minutes] = match.slice(1).map((value) => Number(value ?? 0)) as [number, number, number];
+  const [days, hours, minutes] = match
+    .slice(1)
+    .map((value) => Number(value ?? 0)) as [number, number, number];
   return (
-    [days ? `${days} d` : "", hours ? `${hours} h` : "", minutes ? `${minutes} min` : ""].filter(Boolean).join(" ") ||
-    undefined
+    [
+      days ? `${days} d` : "",
+      hours ? `${hours} h` : "",
+      minutes ? `${minutes} min` : "",
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined
   );
 }

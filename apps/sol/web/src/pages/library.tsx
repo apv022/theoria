@@ -6,7 +6,18 @@ import { navigate } from "../router";
 import { refresh, useApp } from "../state";
 import { useImport } from "../parts/import";
 import { ShareDialog } from "../parts/share";
-import { ago, attempt, Button, count, Empty, Icon, More, PageHead, Progress, say } from "../parts/ui";
+import {
+  ago,
+  attempt,
+  Button,
+  count,
+  Empty,
+  Icon,
+  More,
+  PageHead,
+  Progress,
+  say,
+} from "../parts/ui";
 import { removeCourse, restartCourse, rollback } from "../parts/course-actions";
 
 type Show = "all" | "going" | "new" | "done";
@@ -27,7 +38,8 @@ const matches = (course: Course, show: Show): boolean =>
       ? !course.started
       : course.started && course.percent < 100);
 
-const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const fold = (value: string) =>
+  value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export function Library() {
   const { state } = useApp();
@@ -42,9 +54,17 @@ export function Library() {
     return [...(library ?? [])]
       .filter((course) => {
         const text = fold(
-          [course.title, course.description, ...(course.subjects ?? []), ...(course.authors ?? []), ...(course.keywords ?? [])].join(" "),
+          [
+            course.title,
+            course.description,
+            ...(course.subjects ?? []),
+            ...(course.authors ?? []),
+            ...(course.keywords ?? []),
+          ].join(" "),
         );
-        return matches(course, show) && words.every((word) => text.includes(word));
+        return (
+          matches(course, show) && words.every((word) => text.includes(word))
+        );
       })
       .sort((a, b) =>
         sort === "title"
@@ -56,8 +76,12 @@ export function Library() {
   }, [library, filter, show, sort]);
 
   if (!state) return <main className="page" aria-busy="true" />;
-  const incoming = state.shares.filter((share) => share.direction === "in" && share.state !== "have");
-  const last = [...state.library].filter((course) => course.studied && course.percent < 100).sort((a, b) => b.studied! - a.studied!)[0];
+  const incoming = state.shares.filter(
+    (share) => share.direction === "in" && share.state !== "have",
+  );
+  const last = [...state.library]
+    .filter((course) => course.studied && course.percent < 100)
+    .sort((a, b) => b.studied! - a.studied!)[0];
   const tools = state.library.length > 6;
   const shared = state.library.find((course) => course.key === sharing);
 
@@ -89,14 +113,23 @@ export function Library() {
           </label>
           <div className="ui-chips" role="group" aria-label="Show">
             {shows.map((item) => (
-              <button key={item.value} type="button" aria-pressed={show === item.value} onClick={() => setShow(item.value)}>
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={show === item.value}
+                onClick={() => setShow(item.value)}
+              >
                 {item.label}
               </button>
             ))}
           </div>
           <label className="sort">
             <span className="ui-visually-hidden">Sort by</span>
-            <select className="ui-select" value={sort} onChange={(event) => setSort(event.target.value as Sort)}>
+            <select
+              className="ui-select"
+              value={sort}
+              onChange={(event) => setSort(event.target.value as Sort)}
+            >
               <option value="studied">Last studied</option>
               <option value="added">Last added</option>
               <option value="title">Title</option>
@@ -118,14 +151,17 @@ export function Library() {
             </>
           }
         >
-          A course is one file that ends in .mcf.zip. Choose it here, or drop it on this window. It stays on your own
-          devices.
+          A course is one file that ends in .mcf.zip. Choose it here, or drop it
+          on this window. It stays on your own devices.
         </Empty>
       ) : listed.length ? (
         <ul className="course-grid" aria-label="Your courses">
           {listed.map((course) => (
             <li key={course.key}>
-              <CourseCard course={course} onShare={() => setSharing(course.key)} />
+              <CourseCard
+                course={course}
+                onShare={() => setSharing(course.key)}
+              />
             </li>
           ))}
         </ul>
@@ -144,7 +180,9 @@ export function Library() {
           }
         />
       )}
-      {shared ? <ShareDialog course={shared} onClose={() => setSharing(undefined)} /> : null}
+      {shared ? (
+        <ShareDialog course={shared} onClose={() => setSharing(undefined)} />
+      ) : null}
     </main>
   );
 }
@@ -155,8 +193,16 @@ function Incoming({ shares }: { readonly shares: readonly Share[] }) {
     <Link className="incoming ui-card" href="/shared">
       <Icon name="people" />
       <span>
-        <strong>{names.length === 1 ? names[0] : count(names.length, "person", "people")}</strong>{" "}
-        {names.length === 1 ? "shares" : "share"} {shares.length === 1 ? shares[0]!.title : count(shares.length, "course")} with you
+        <strong>
+          {names.length === 1
+            ? names[0]
+            : count(names.length, "person", "people")}
+        </strong>{" "}
+        {names.length === 1 ? "shares" : "share"}{" "}
+        {shares.length === 1
+          ? shares[0]!.title
+          : count(shares.length, "course")}{" "}
+        with you
       </span>
       <Icon name="chevron-end" />
     </Link>
@@ -174,7 +220,10 @@ function Continue({ course }: { readonly course: Course }) {
           {course.title}
           {course.studied ? `, ${ago(course.studied)}` : ""}
         </p>
-        <Progress percent={course.percent} label={`${course.percent}% complete`} />
+        <Progress
+          percent={course.percent}
+          label={`${course.percent}% complete`}
+        />
       </div>
       <Link className="ui-button" data-variant="primary" href={course.path}>
         Continue
@@ -183,11 +232,20 @@ function Continue({ course }: { readonly course: Course }) {
   );
 }
 
-function CourseCard({ course, onShare }: { readonly course: Course; readonly onShare: () => void }) {
+function CourseCard({
+  course,
+  onShare,
+}: {
+  readonly course: Course;
+  readonly onShare: () => void;
+}) {
   const about = `/course/${encodeURIComponent(course.key)}`;
   return (
     <article className="course-card" data-testid="course" data-key={course.key}>
-      <Link className="course-card-main" href={course.problem ? about : course.started ? course.path : about}>
+      <Link
+        className="course-card-main"
+        href={course.problem ? about : course.started ? course.path : about}
+      >
         <Cover course={course} />
         <h2>{course.title}</h2>
       </Link>
@@ -196,7 +254,10 @@ function CourseCard({ course, onShare }: { readonly course: Course; readonly onS
           <Icon name="warning" /> {course.problem}
         </p>
       ) : (
-        <Progress percent={course.percent} label={`${course.title}: ${course.percent}% complete`} />
+        <Progress
+          percent={course.percent}
+          label={`${course.title}: ${course.percent}% complete`}
+        />
       )}
       <div className="course-card-foot">
         <span className="ui-muted">
@@ -212,13 +273,19 @@ function CourseCard({ course, onShare }: { readonly course: Course; readonly onS
             { label: "About this course", run: () => navigate(about) },
             { label: "Share", run: onShare },
             { label: "Save the course file", run: () => download(course) },
-            { label: "Edit a copy in the studio", run: () => void editCopy(course) },
+            {
+              label: "Edit a copy in the studio",
+              run: () => void editCopy(course),
+            },
             course.previous && {
               label: "Go back a version",
               hint: `To ${course.previous.version || "the one before"}`,
               run: () => void rollback(course),
             },
-            course.started && { label: "Start again", run: () => void restartCourse(course) },
+            course.started && {
+              label: "Start again",
+              run: () => void restartCourse(course),
+            },
             { label: "Remove", run: () => void removeCourse(course) },
           ]}
         />
@@ -236,9 +303,13 @@ export const download = (course: Course): void => {
 
 export const editCopy = (course: Course): Promise<boolean> =>
   attempt(async () => {
-    const made = await act<{ path: string }>("draft.create", { course: course.key });
+    const made = await act<{ path: string }>("draft.create", {
+      course: course.key,
+    });
     await refresh();
-    say("This is a draft. The course in your library stays as it is until you put the draft in its place.");
+    say(
+      "This is a draft. The course in your library stays as it is until you put the draft in its place.",
+    );
     navigate(made.path);
   });
 

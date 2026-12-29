@@ -16,12 +16,20 @@ interface Review {
 
 /** Bookmarks, notes, and written work that waits for the learner's own review, of every course. */
 export function Saved() {
-  const [data, setData] = useState<{ readonly marks: readonly Mark[]; readonly notes: readonly Mark[]; readonly open: readonly Review[] }>();
+  const [data, setData] = useState<{
+    readonly marks: readonly Mark[];
+    readonly notes: readonly Mark[];
+    readonly open: readonly Review[];
+  }>();
   const [error, setError] = useState<string>();
   useEffect(() => {
     let current = true;
     const load = () =>
-      Promise.all([act<Mark[]>("bookmark.list"), act<Mark[]>("note.list"), act<Review[]>("review.list", { open: true })]).then(
+      Promise.all([
+        act<Mark[]>("bookmark.list"),
+        act<Mark[]>("note.list"),
+        act<Review[]>("review.list", { open: true }),
+      ]).then(
         ([marks, notes, open]) => current && setData({ marks, notes, open }),
         (reason: unknown) => current && setError(explain(reason)),
       );
@@ -40,8 +48,8 @@ export function Saved() {
       {error ? <p role="alert">{error}</p> : null}
       {data && !data.marks.length && !data.notes.length && !data.open.length ? (
         <Empty title="Nothing saved yet">
-          Bookmark a lesson or write a note while you read, and it shows up here. So does written work that you still have
-          to go over yourself.
+          Bookmark a lesson or write a note while you read, and it shows up
+          here. So does written work that you still have to go over yourself.
         </Empty>
       ) : null}
       {data?.open.length ? (
@@ -53,7 +61,9 @@ export function Saved() {
                 <Link className="ui-row ui-row-link" href={item.path}>
                   <span className="ui-row-main">
                     <span className="ui-row-title">{item.title}</span>
-                    <span className="ui-row-meta">{item.question ? "Written answer" : "Assignment"}</span>
+                    <span className="ui-row-meta">
+                      {item.question ? "Written answer" : "Assignment"}
+                    </span>
                   </span>
                 </Link>
               </li>

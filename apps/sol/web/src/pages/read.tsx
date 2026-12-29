@@ -1,9 +1,24 @@
 import type { LearnerProgress } from "@theoria/package-model";
-import { lessonsOf, toReaderStructure, type ReaderStructure } from "@theoria/reader";
+import {
+  lessonsOf,
+  toReaderStructure,
+  type ReaderStructure,
+} from "@theoria/reader";
 import type { ReaderPackage } from "@theoria/mcf-browser";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ReaderCoursePresentation } from "../../../../web/components/reader-experience";
-import { ReaderHostContext, type HandedInFile, type ReaderHost } from "../../../../web/components/reader-host";
+import {
+  ReaderHostContext,
+  type HandedInFile,
+  type ReaderHost,
+} from "../../../../web/components/reader-host";
 import { assetUrl, enc, explain, get, put, readUrl } from "../api";
 import { Learner } from "../learner";
 import { look, setLook } from "../look";
@@ -17,7 +32,12 @@ import { textSizes } from "./settings";
 type Open =
   | { readonly at: "opening" }
   | { readonly at: "failed"; readonly why: string }
-  | { readonly at: "ready"; readonly learner: Learner; readonly structure: ReaderStructure; readonly blob: string };
+  | {
+      readonly at: "ready";
+      readonly learner: Learner;
+      readonly structure: ReaderStructure;
+      readonly blob: string;
+    };
 
 export function Read({ id }: { readonly id: string }) {
   const { state } = useApp();
@@ -35,14 +55,18 @@ export function Read({ id }: { readonly id: string }) {
     let learner: Learner | undefined;
     void (async () => {
       try {
-        const value = await get<ReaderPackage>(`/x/course/${enc(id)}`, stop.signal);
+        const value = await get<ReaderPackage>(
+          `/x/course/${enc(id)}`,
+          stop.signal,
+        );
         const structure = toReaderStructure(value);
         if (!structure) throw new Error("This package holds nothing to study.");
         learner = await Learner.open(id, structure, stop.signal);
         if (stop.signal.aborted) learner.close();
         else setOpen({ at: "ready", learner, structure, blob });
       } catch (reason) {
-        if (!stop.signal.aborted) setOpen({ at: "failed", why: explain(reason) });
+        if (!stop.signal.aborted)
+          setOpen({ at: "failed", why: explain(reason) });
       }
     })();
     return () => {
@@ -78,7 +102,10 @@ export function Read({ id }: { readonly id: string }) {
 }
 
 const editable = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest("input, textarea, select, [contenteditable], dialog, [role=menu]") !== null;
+  target instanceof Element &&
+  target.closest(
+    "input, textarea, select, [contenteditable], dialog, [role=menu]",
+  ) !== null;
 
 const shortcuts: readonly (readonly [string, string])[] = [
   ["→ or N", "Next lesson"],
@@ -102,7 +129,10 @@ function Reading({
   readonly blob: string;
 }) {
   const location = useLocation();
-  const { progress, unsaved } = useSyncExternalStore(learner.subscribe, learner.view);
+  const { progress, unsaved } = useSyncExternalStore(
+    learner.subscribe,
+    learner.view,
+  );
   const [help, setHelp] = useState(false);
   const lessons = useMemo(() => lessonsOf(structure), [structure]);
   const wanted = decodeURIComponent(location.pathname.split("/")[3] ?? "");
@@ -110,7 +140,10 @@ function Reading({
     lessons.find((item) => item.id === wanted) ??
     lessons.find((item) => item.id === progress.currentLessonId) ??
     lessons[0]!;
-  const resolveAsset = useCallback((path: string) => assetUrl(blob, path), [blob]);
+  const resolveAsset = useCallback(
+    (path: string) => assetUrl(blob, path),
+    [blob],
+  );
   useHighlights(progress.notes, lesson.id);
 
   useEffect(() => {
@@ -127,7 +160,8 @@ function Reading({
       : first && !wanted
         ? learner.view().progress.currentActivityId
         : undefined;
-    if (wanted !== lesson.id) navigate(readUrl(id, lesson.id, activity), { replace: true, keep: true });
+    if (wanted !== lesson.id)
+      navigate(readUrl(id, lesson.id, activity), { replace: true, keep: true });
     if (!activity) return;
     const place = document.getElementById(`place-${lesson.id}:${activity}`);
     if (place && place !== document.querySelector(".reader-activity")) {
@@ -135,12 +169,14 @@ function Reading({
       place.focus({ preventScroll: true });
     }
     // Only when the address changes, not when the record does.
-  }, [location.href]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [location.href]);
 
   // Remembers which part was on the screen, for next time and for the other devices.
   const shown = useRef("");
   useEffect(() => {
-    const parts = [...document.querySelectorAll<HTMLElement>(".reader-activity")];
+    const parts = [
+      ...document.querySelectorAll<HTMLElement>(".reader-activity"),
+    ];
     const visible = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const watch = new IntersectionObserver(
@@ -154,10 +190,18 @@ function Reading({
           if (!top) return;
           const activity = top.id.slice(`place-${lesson.id}:`.length);
           const now = `${lesson.id}:${activity}`;
-          const { currentLessonId, currentActivityId } = learner.view().progress;
-          if (now === shown.current || (currentLessonId === lesson.id && currentActivityId === activity)) return;
+          const { currentLessonId, currentActivityId } =
+            learner.view().progress;
+          if (
+            now === shown.current ||
+            (currentLessonId === lesson.id && currentActivityId === activity)
+          )
+            return;
           shown.current = now;
-          learner.patch({ currentLessonId: lesson.id, currentActivityId: activity });
+          learner.patch({
+            currentLessonId: lesson.id,
+            currentActivityId: activity,
+          });
         }, 1200);
       },
       { rootMargin: "-15% 0px -45% 0px" },
@@ -170,20 +214,34 @@ function Reading({
   }, [learner, lesson]);
 
   useEffect(() => {
-    const press = (selector: string) => document.querySelector<HTMLElement>(selector)?.click();
+    const press = (selector: string) =>
+      document.querySelector<HTMLElement>(selector)?.click();
     const step = (direction: 1 | -1) => {
-      const parts = [...document.querySelectorAll<HTMLElement>(".reader-activity, .reader-question")];
+      const parts = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".reader-activity, .reader-question",
+        ),
+      ];
       const line = innerHeight * 0.25;
       const next =
         direction > 0
           ? parts.find((part) => part.getBoundingClientRect().top > line + 4)
-          : parts.findLast((part) => part.getBoundingClientRect().top < line - 40);
+          : parts
+              .filter((part) => part.getBoundingClientRect().top < line - 40)
+              .pop();
       if (!next) return;
       next.focus({ preventScroll: true });
       scrollBy({ top: next.getBoundingClientRect().top - line + 20 });
     };
     const keys = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || editable(event.target)) return;
+      if (
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        editable(event.target)
+      )
+        return;
       const run: Record<string, () => void> = {
         ArrowRight: () => press(".reader-lesson-nav [rel=next]"),
         n: () => press(".reader-lesson-nav [rel=next]"),
@@ -194,7 +252,9 @@ function Reading({
         b: () => press(".lesson-tools .bookmark-button"),
         f: () => press(".study-button"),
         "/": () => {
-          const search = document.querySelector<HTMLInputElement>(".course-search input");
+          const search = document.querySelector<HTMLInputElement>(
+            ".course-search input",
+          );
           if (!search?.checkVisibility()) press(".reader-outline-toggle");
           requestAnimationFrame(() => search?.focus());
         },
@@ -228,17 +288,33 @@ function Reading({
             label="Text size"
             className="text-size-button"
             onClick={(event) => {
-              void choose(event.currentTarget, { title: "Text size", value: look().text, options: textSizes }).then(
-                (text) => text && setLook({ text }),
-              );
+              void choose(event.currentTarget, {
+                title: "Text size",
+                value: look().text,
+                options: textSizes,
+              }).then((text) => text && setLook({ text }));
             }}
           />
-          <IconButton icon="info" label="Keyboard shortcuts" className="keys-button" onClick={() => setHelp(true)} />
+          <IconButton
+            icon="info"
+            label="Keyboard shortcuts"
+            className="keys-button"
+            onClick={() => setHelp(true)}
+          />
         </>
       ),
-      afterLesson: (item) => <LessonNotes learner={learner} notes={learner.view().progress.notes} lesson={item.id} />,
+      afterLesson: (item) => (
+        <LessonNotes
+          learner={learner}
+          notes={learner.view().progress.notes}
+          lesson={item.id}
+        />
+      ),
       keepFile: async (file) => {
-        const kept = await put<{ hash: string; size: number }>(`/x/handin?name=${enc(file.name)}`, file);
+        const kept = await put<{ hash: string; size: number }>(
+          `/x/handin?name=${enc(file.name)}`,
+          file,
+        );
         const done: HandedInFile & { readonly blob: string } = {
           name: file.name,
           size: file.size,
@@ -247,10 +323,10 @@ function Reading({
         };
         return done;
       },
-      fileHref: (activity, index) => `/x/handin/${enc(id)}/${enc(activity)}/${index}`,
+      fileHref: (activity, index) =>
+        `/x/handin/${enc(id)}/${enc(activity)}/${index}`,
     }),
     // Notes are read when the lesson is drawn, so the host has to change with them.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [id, learner, progress.notes],
   );
   const changeLesson = useCallback(
@@ -271,10 +347,15 @@ function Reading({
       {unsaved ? (
         <div className="reader-unsaved" role="alert">
           <p>
-            <strong>Not saved yet.</strong> {unsaved} Your answers are kept in this browser and saved as soon as Theoria is
-            back.
+            <strong>Not saved yet.</strong> {unsaved} Your answers are kept in
+            this browser and saved as soon as Theoria is back.
           </p>
-          <button type="button" className="ui-button" data-size="sm" onClick={learner.flush}>
+          <button
+            type="button"
+            className="ui-button"
+            data-size="sm"
+            onClick={learner.flush}
+          >
             Try now
           </button>
         </div>

@@ -18,27 +18,41 @@ export const unreachable = (reason: unknown): boolean =>
 export const explain = (reason: unknown): string =>
   reason instanceof Error ? reason.message : String(reason);
 
-export async function request(path: string, init: RequestInit = {}): Promise<Response> {
+export async function request(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(path, {
       ...init,
-      headers: { ...(init.method && init.method !== "GET" ? { "X-Theoria": "1" } : {}), ...init.headers },
+      headers: {
+        ...(init.method && init.method !== "GET" ? { "X-Theoria": "1" } : {}),
+        ...init.headers,
+      },
     });
   } catch (reason) {
-    if (reason instanceof DOMException && reason.name === "AbortError") throw reason;
-    throw new ApiError("unavailable", "Theoria can't be reached. Is Sol running?", 0);
+    if (reason instanceof DOMException && reason.name === "AbortError")
+      throw reason;
+    throw new ApiError(
+      "unavailable",
+      "Theoria can't be reached. Is Sol running?",
+      0,
+    );
   }
   if (response.ok) return response;
   let code = "unavailable";
   let message = response.statusText || `error ${response.status}`;
   try {
-    const body = (await response.json()) as { error?: { code?: string; message?: string } };
+    const body = (await response.json()) as {
+      error?: { code?: string; message?: string };
+    };
     code = body.error?.code ?? code;
     message = body.error?.message ?? message;
   } catch {
     // Sol itself answered, in plain text.
-    if (response.status >= 500) message = "Theoria isn't answering. Sol may still be starting.";
+    if (response.status >= 500)
+      message = "Theoria isn't answering. Sol may still be starting.";
   }
   throw new ApiError(code, message, response.status);
 }
@@ -49,7 +63,11 @@ const json = async <T>(path: string, init?: RequestInit): Promise<T> =>
 export const get = <T>(path: string, signal?: AbortSignal): Promise<T> =>
   json<T>(path, signal ? { signal } : {});
 
-export const post = <T>(path: string, body: unknown = {}, init: RequestInit = {}): Promise<T> =>
+export const post = <T>(
+  path: string,
+  body: unknown = {},
+  init: RequestInit = {},
+): Promise<T> =>
   json<T>(path, {
     method: "POST",
     body: JSON.stringify(body),
@@ -57,26 +75,34 @@ export const post = <T>(path: string, body: unknown = {}, init: RequestInit = {}
     headers: { "Content-Type": "application/json" },
   });
 
-export const put = <T>(path: string, body: BodyInit): Promise<T> => json<T>(path, { method: "PUT", body });
+export const put = <T>(path: string, body: BodyInit): Promise<T> =>
+  json<T>(path, { method: "PUT", body });
 
 /** Runs an action: the same one, with the same checks, as `sol do theoria.<name>`. */
 export const act = <T = Record<string, unknown>>(
   name: string,
   args: Record<string, unknown> = {},
   options: { readonly dry?: boolean } = {},
-): Promise<T> => post<T>(`/x/do/theoria.${name}${options.dry ? "?dry=1" : ""}`, args);
+): Promise<T> =>
+  post<T>(`/x/do/theoria.${name}${options.dry ? "?dry=1" : ""}`, args);
 
 export const enc = encodeURIComponent;
 
 export const assetUrl = (blob: string, path: string): string =>
   `/x/asset/${blob.replace(/^sha256:/, "")}?p=${enc(path)}`;
 
-export const readUrl = (course: string, lesson?: string, activity?: string): string =>
+export const readUrl = (
+  course: string,
+  lesson?: string,
+  activity?: string,
+): string =>
   `/read/${enc(course)}${lesson ? `/${enc(lesson)}` : ""}${activity ? `#${enc(activity)}` : ""}`;
 
 export async function sha256(bytes: ArrayBuffer): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return [...digest].map((value) => value.toString(16).padStart(2, "0")).join("");
+  return [...digest]
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 export interface Meta {

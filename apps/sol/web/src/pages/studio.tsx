@@ -1,16 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import { StudioDraftWorkspace } from "../../../../web/components/studio-draft-workspace";
-import { StudioHostContext, type StudioHost, type StudioPreviewProps } from "../../../../web/components/studio-host";
+import {
+  StudioHostContext,
+  type StudioHost,
+  type StudioPreviewProps,
+} from "../../../../web/components/studio-host";
 import { CompilerReaderPreview } from "../../../../web/components/reader-experience";
 import type { EngineResult } from "../../../../../packages/mcf-browser/src/types";
-import { act, enc, explain, put, request, type DraftRow } from "../api";
+import { act, enc, put, request, type DraftRow } from "../api";
 import { navigate } from "../router";
 import Link from "../shims/next-link";
 import { drafts } from "../shims/local-store";
 import { WorkerMcfEngine } from "../shims/mcf-browser";
 import { draftFromResult } from "@theoria/authoring";
 import { onChange, refresh, useApp } from "../state";
-import { ago, ask, attempt, Button, complain, Dialog, Empty, Icon, More, PageHead, say } from "../parts/ui";
+import {
+  ago,
+  ask,
+  attempt,
+  Button,
+  complain,
+  Dialog,
+  Empty,
+  Icon,
+  More,
+  PageHead,
+  say,
+} from "../parts/ui";
 
 const kinds = [
   ["course", "Course", "Chapters with lessons"],
@@ -30,7 +46,10 @@ export function Studio() {
     setBusy(true);
     await attempt(async () => {
       const sent = await put<{ file: string }>("/x/file", picked);
-      const made = await act<{ path: string }>("draft.create", { file: sent.file, name: picked.name });
+      const made = await act<{ path: string }>("draft.create", {
+        file: sent.file,
+        name: picked.name,
+      });
       await refresh();
       navigate(made.path);
     });
@@ -48,7 +67,10 @@ export function Studio() {
           type: "directory",
           name: root,
           files: await Promise.all(
-            picked.map(async (item) => ({ path: item.webkitRelativePath || item.name, bytes: await item.arrayBuffer() })),
+            picked.map(async (item) => ({
+              path: item.webkitRelativePath || item.name,
+              bytes: await item.arrayBuffer(),
+            })),
           ),
         },
       });
@@ -71,14 +93,26 @@ export function Studio() {
         title="Studio"
         actions={
           <>
-            <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+            <Button
+              variant="primary"
+              icon="plus"
+              onClick={() => setCreating(true)}
+            >
               New course
             </Button>
             <More
               label="Open something"
               items={[
-                { label: "Open a course file", hint: "Also one with mistakes in it", run: () => file.current?.click() },
-                { label: "Open a folder", hint: "With a manifest.yaml", run: () => folder.current?.click() },
+                {
+                  label: "Open a course file",
+                  hint: "Also one with mistakes in it",
+                  run: () => file.current?.click(),
+                },
+                {
+                  label: "Open a folder",
+                  hint: "With a manifest.yaml",
+                  run: () => folder.current?.click(),
+                },
               ]}
             />
           </>
@@ -125,12 +159,17 @@ export function Studio() {
         <Empty
           title="No drafts yet"
           actions={
-            <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+            <Button
+              variant="primary"
+              icon="plus"
+              onClick={() => setCreating(true)}
+            >
               New course
             </Button>
           }
         >
-          Start a new course, or open one from your library with “Edit a copy in the studio”.
+          Start a new course, or open one from your library with “Edit a copy in
+          the studio”.
         </Empty>
       )}
       {creating ? <Create onClose={() => setCreating(false)} /> : null}
@@ -149,7 +188,9 @@ function DraftItem({ draft }: { readonly draft: DraftRow }) {
         </Link>
         <span className="ui-row-meta">
           {draft.kind}, changed {ago(draft.updated)}
-          {draft.copy ? ". Changed on two devices at once: this is the other version" : ""}
+          {draft.copy
+            ? ". Changed on two devices at once: this is the other version"
+            : ""}
         </span>
       </div>
       <div className="ui-row-actions">
@@ -204,7 +245,10 @@ function Create({ onClose }: { readonly onClose: () => void }) {
     if (!title.trim()) return;
     setBusy(true);
     try {
-      const made = await act<{ path: string }>("draft.create", { title: title.trim(), kind });
+      const made = await act<{ path: string }>("draft.create", {
+        title: title.trim(),
+        kind,
+      });
       await refresh();
       navigate(made.path);
     } catch (reason) {
@@ -219,7 +263,12 @@ function Create({ onClose }: { readonly onClose: () => void }) {
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" busy={busy} disabled={!title.trim()} onClick={() => void create()}>
+          <Button
+            variant="primary"
+            busy={busy}
+            disabled={!title.trim()}
+            onClick={() => void create()}
+          >
             Create
           </Button>
         </>
@@ -242,9 +291,16 @@ function Create({ onClose }: { readonly onClose: () => void }) {
         <legend>What is it?</legend>
         {kinds.map(([value, label, hint]) => (
           <label className="ui-choice" key={value}>
-            <input type="radio" name="kind" value={value} checked={kind === value} onChange={() => setKind(value)} />
+            <input
+              type="radio"
+              name="kind"
+              value={value}
+              checked={kind === value}
+              onChange={() => setKind(value)}
+            />
             <span>
-              <span className="ui-choice-label">{label}</span> <span className="ui-choice-hint">{hint}</span>
+              <span className="ui-choice-label">{label}</span>{" "}
+              <span className="ui-choice-hint">{hint}</span>
             </span>
           </label>
         ))}
@@ -314,11 +370,18 @@ export function StudioDraft({ id }: { readonly id: string }) {
     document.title = `${row?.title ?? "Draft"} · Studio · Theoria`;
   }, [row?.title]);
   // Leaving a draft sends it to the other devices without waiting.
-  useEffect(() => () => void request(`/x/drafts/${enc(id)}/close`, { method: "POST" }).catch(() => {}), [id]);
+  useEffect(
+    () => () =>
+      void request(`/x/drafts/${enc(id)}/close`, { method: "POST" }).catch(
+        () => {},
+      ),
+    [id],
+  );
   useEffect(
     () =>
       onChange((change) => {
-        if (change.kind === "drafts" && change.remote && change.course === id) setElsewhere(true);
+        if (change.kind === "drafts" && change.remote && change.course === id)
+          setElsewhere(true);
       }),
     [id],
   );
@@ -344,7 +407,9 @@ export function StudioDraft({ id }: { readonly id: string }) {
         </div>
       ) : null}
       {gone ? (
-        <Empty title="This draft was deleted">It was deleted on this or another of your devices.</Empty>
+        <Empty title="This draft was deleted">
+          It was deleted on this or another of your devices.
+        </Empty>
       ) : (
         <StudioHostContext.Provider value={host}>
           <StudioDraftWorkspace key={`${id} ${round}`} draftId={id} />

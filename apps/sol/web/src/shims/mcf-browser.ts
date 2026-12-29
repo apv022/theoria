@@ -18,7 +18,15 @@ import type {
   ReaderPackage,
   SerializedFile,
 } from "../../../../../packages/mcf-browser/src/types";
-import { explain, post, put, request, sha256, type Meta, type Problem } from "../api";
+import {
+  explain,
+  post,
+  put,
+  request,
+  sha256,
+  type Meta,
+  type Problem,
+} from "../api";
 
 export * from "../../../../../packages/mcf-browser/src/types";
 export * from "../../../../../packages/mcf-browser/src/archive";
@@ -64,35 +72,69 @@ export const diagnosticsOf = (problems: readonly Problem[]) =>
   }));
 
 const buffer = (bytes: Uint8Array): ArrayBuffer =>
-  bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
 
 async function execute(
   request_: Extract<EngineRequest, { readonly type: "request" }>,
   progress: (value: EngineProgress) => void,
 ): Promise<EngineResult> {
   const { requestId, operation, input } = request_;
-  progress({ requestId, operation, phase: "validating", completed: 30, total: 100, message: "Checking" });
+  progress({
+    requestId,
+    operation,
+    phase: "validating",
+    completed: 30,
+    total: 100,
+    message: "Checking",
+  });
   try {
     let files: readonly SerializedFile[];
     let answer: Answer;
     if (input.type === "archive") {
       const { file } = await put<{ file: string }>("/x/file", input.bytes);
-      answer = await post<Answer>("/x/engine", { name: input.name, archive: file });
+      answer = await post<Answer>("/x/engine", {
+        name: input.name,
+        archive: file,
+      });
       files = answer.valid
-        ? extractSafeArchive(new Uint8Array(input.bytes)).map((item) => ({ path: item.path, bytes: buffer(item.bytes) }))
+        ? extractSafeArchive(new Uint8Array(input.bytes)).map((item) => ({
+            path: item.path,
+            bytes: buffer(item.bytes),
+          }))
         : [];
     } else {
-      files = normalizeDirectoryFiles(input.files).map((item) => ({ path: item.path, bytes: buffer(item.bytes) }));
+      files = normalizeDirectoryFiles(input.files).map((item) => ({
+        path: item.path,
+        bytes: buffer(item.bytes),
+      }));
       const kept = await keepFiles(files);
       answer = await post<Answer>("/x/engine", {
         name: input.name,
-        files: kept.map(({ path, sha256: hash, size }) => ({ path, sha256: hash, size })),
+        files: kept.map(({ path, sha256: hash, size }) => ({
+          path,
+          sha256: hash,
+          size,
+        })),
       });
     }
     const diagnostics = diagnosticsOf(answer.diagnostics);
-    if (!answer.valid || !answer.package) return { requestId, operation, status: "error", diagnostics };
-    const archive = input.type === "archive" ? input.bytes : await (await request(`/x/bytes/${answer.archive}`)).arrayBuffer();
-    progress({ requestId, operation, phase: "packaging", completed: 100, total: 100, message: "Done" });
+    if (!answer.valid || !answer.package)
+      return { requestId, operation, status: "error", diagnostics };
+    const archive =
+      input.type === "archive"
+        ? input.bytes
+        : await (await request(`/x/bytes/${answer.archive}`)).arrayBuffer();
+    progress({
+      requestId,
+      operation,
+      phase: "packaging",
+      completed: 100,
+      total: 100,
+      message: "Done",
+    });
     return {
       requestId,
       operation,
@@ -107,7 +149,11 @@ async function execute(
       },
       readerPackage: answer.package,
       sourceFiles: files,
-      validation: { state: "valid", diagnostics, checkedAt: new Date().toISOString() },
+      validation: {
+        state: "valid",
+        diagnostics,
+        checkedAt: new Date().toISOString(),
+      },
       diagnostics,
       sourceArchive: archive,
     };
@@ -119,7 +165,10 @@ async function execute(
       status: "error",
       diagnostics: [
         {
-          code: typeof code === "string" && code.startsWith("MCF_") ? code : "THEORIA_UNAVAILABLE",
+          code:
+            typeof code === "string" && code.startsWith("MCF_")
+              ? code
+              : "THEORIA_UNAVAILABLE",
           severity: "error",
           file: input.name,
           message: explain(reason),
@@ -144,7 +193,11 @@ export class WorkerMcfEngine implements BrowserMcfEngine {
   ): Promise<EngineResult> {
     const result = await execute(request_, onProgress);
     return this.cancelled.delete(request_.requestId)
-      ? { requestId: request_.requestId, operation: request_.operation, status: "cancelled" }
+      ? {
+          requestId: request_.requestId,
+          operation: request_.operation,
+          status: "cancelled",
+        }
       : result;
   }
 

@@ -7,7 +7,9 @@ export interface Look {
 }
 
 /** This page came from another of the person's devices. Sol's own addresses (/_sol/) don't exist here then. */
-export const pairedPhone = location.hostname.endsWith(".paired-app.localhost") || location.hostname.endsWith(".solnet.localhost");
+export const pairedPhone =
+  location.hostname.endsWith(".paired-app.localhost") ||
+  location.hostname.endsWith(".solnet.localhost");
 
 const KEY = "theoria-look";
 const defaults: Look = { theme: "sol", text: "normal", wide: false };
@@ -55,7 +57,9 @@ export function followSol(): void {
   const source = new EventSource("/_sol/v1/events?theme=1");
   source.addEventListener("theme", (event) => {
     try {
-      const { settings } = JSON.parse(event.data as string) as { settings?: Record<string, string> };
+      const { settings } = JSON.parse(event.data as string) as {
+        settings?: Record<string, string>;
+      };
       localStorage.setItem("sol-settings", JSON.stringify(settings ?? {}));
       apply();
     } catch {

@@ -33,20 +33,36 @@ const placeOf = (path: string): string => {
   return first === "course" ? "/" : `/${first}`;
 };
 
-function Places({ current, on, waiting }: { readonly current: string; readonly on: "rail" | "tabs"; readonly waiting: number }) {
+function Places({
+  current,
+  on,
+  waiting,
+}: {
+  readonly current: string;
+  readonly on: "rail" | "tabs";
+  readonly waiting: number;
+}) {
   return places
     .filter((place) => on === "rail" || place.href !== "/shared")
     .map((place) => (
-      <Link key={place.href} href={place.href} aria-current={current === place.href ? "page" : undefined}>
+      <Link
+        key={place.href}
+        href={place.href}
+        aria-current={current === place.href ? "page" : undefined}
+      >
         <Icon name={place.icon} />
         <span>{place.label}</span>
-        {place.href === "/shared" && waiting ? <span className="ui-count">{waiting}</span> : null}
+        {place.href === "/shared" && waiting ? (
+          <span className="ui-count">{waiting}</span>
+        ) : null}
       </Link>
     ));
 }
 
 function Page({ path }: { readonly path: string }) {
-  const [, first = "", second] = path.split("/").map((part) => decodeURIComponent(part));
+  const [, first = "", second] = path
+    .split("/")
+    .map((part) => decodeURIComponent(part));
   switch (first) {
     case "":
       return <Library />;
@@ -95,7 +111,8 @@ function App() {
   }, []);
   useEffect(() => {
     const update = () => setUpdated(true);
-    const refused = (event: Event) => complain(new Error((event as CustomEvent<string>).detail));
+    const refused = (event: Event) =>
+      complain(new Error((event as CustomEvent<string>).detail));
     addEventListener("theoria-updated", update);
     addEventListener("theoria-refused", refused);
     return () => {
@@ -104,7 +121,10 @@ function App() {
     };
   }, []);
   const current = placeOf(pathname);
-  const waiting = state?.shares.filter((share) => share.direction === "in" && share.state !== "have").length ?? 0;
+  const waiting =
+    state?.shares.filter(
+      (share) => share.direction === "in" && share.state !== "have",
+    ).length ?? 0;
   const notices = (
     <>
       {updated ? (
@@ -117,7 +137,9 @@ function App() {
       ) : null}
       {!connected ? (
         <div className="notice" data-tone="warning" role="status">
-          <p>{error ?? "Theoria can't be reached."} It connects again by itself.</p>
+          <p>
+            {error ?? "Theoria can't be reached."} It connects again by itself.
+          </p>
         </div>
       ) : null}
     </>
@@ -153,7 +175,11 @@ function App() {
         </aside>
         <div className="ui-shell-main" id="content">
           {notices}
-          {state || !error ? <Page path={pathname} /> : <Empty title="Theoria isn't answering">{error}</Empty>}
+          {state || !error ? (
+            <Page path={pathname} />
+          ) : (
+            <Empty title="Theoria isn't answering">{error}</Empty>
+          )}
         </div>
       </div>
       <nav className="ui-tabbar" aria-label="Places">
@@ -172,7 +198,10 @@ if (!pairedPhone) {
   manifest.href = "/_sol/manifest.webmanifest";
   document.head.append(manifest);
   // Sol's own worker keeps the app's files, so the page opens while Sol is starting.
-  if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/_sol/sw.js", { scope: "/" }).catch(() => {});
+  if ("serviceWorker" in navigator)
+    void navigator.serviceWorker
+      .register("/_sol/sw.js", { scope: "/" })
+      .catch(() => {});
 }
 
 createRoot(document.getElementById("root")!).render(

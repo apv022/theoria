@@ -2,13 +2,16 @@
 (function () {
   try {
     var root = document.documentElement.dataset;
-    var mine = JSON.parse(localStorage.getItem('theoria-look') || '{}');
-    var sol = JSON.parse(localStorage.getItem('sol-settings') || '{}');
-    var theme = mine.theme && mine.theme !== 'sol' ? mine.theme : sol.scheme;
-    if (theme === 'light' || theme === 'dark') root.uiTheme = theme;
-    if (sol.density === 'compact') root.uiDensity = 'compact';
-    if (mine.text === 'large' || mine.text === 'larger') root.readText = mine.text;
-    else if (mine.text === 'small') root.readText = 'small';
-    if (mine.wide) root.readWide = '';
-  } catch (e) { /* storage blocked: defaults */ }
+    var mine = JSON.parse(localStorage.getItem("theoria-look") || "{}");
+    var sol = JSON.parse(localStorage.getItem("sol-settings") || "{}");
+    var theme = mine.theme && mine.theme !== "sol" ? mine.theme : sol.scheme;
+    if (theme === "light" || theme === "dark") root.uiTheme = theme;
+    if (sol.density === "compact") root.uiDensity = "compact";
+    if (mine.text === "large" || mine.text === "larger")
+      root.readText = mine.text;
+    else if (mine.text === "small") root.readText = "small";
+    if (mine.wide) root.readWide = "";
+  } catch {
+    /* storage blocked: defaults */
+  }
 })();

@@ -40,10 +40,15 @@ export interface LearnerView {
   readonly unsaved?: string;
 }
 
-const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+const same = (a: unknown, b: unknown): boolean =>
+  a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /** What changed between two records, as records to store. */
-export function difference(before: Progress, after: Progress, assessments: ReadonlySet<string>): Omit<Op, "at">[] {
+export function difference(
+  before: Progress,
+  after: Progress,
+  assessments: ReadonlySet<string>,
+): Omit<Op, "at">[] {
   const ops: Omit<Op, "at">[] = [];
   const each = <T>(
     a: Readonly<Record<string, T>> | undefined,
@@ -51,17 +56,29 @@ export function difference(before: Progress, after: Progress, assessments: Reado
     take: (key: string, now: T | undefined, was: T | undefined) => void,
   ) => {
     if (a === b) return;
-    for (const key of new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]))
+    for (const key of new Set([
+      ...Object.keys(a ?? {}),
+      ...Object.keys(b ?? {}),
+    ]))
       if (a?.[key] !== b?.[key]) take(key, b?.[key], a?.[key]);
   };
   each(before.questions, after.questions, (key, now, was) => {
     if (!now) return;
-    const check = now.attempts > (was?.attempts ?? 0) && !assessments.has(key.slice(0, key.lastIndexOf(":")));
-    if (check) ops.push({ key: `q/${key}`, value: { r: now.response, check: true }, firm: true });
-    else if (!same(now.response, was?.response)) ops.push({ key: `q/${key}`, value: { r: now.response } });
+    const check =
+      now.attempts > (was?.attempts ?? 0) &&
+      !assessments.has(key.slice(0, key.lastIndexOf(":")));
+    if (check)
+      ops.push({
+        key: `q/${key}`,
+        value: { r: now.response, check: true },
+        firm: true,
+      });
+    else if (!same(now.response, was?.response))
+      ops.push({ key: `q/${key}`, value: { r: now.response } });
   });
   each(before.assessments, after.assessments, (key, now, was) => {
-    if (now && now.attempts > (was?.attempts ?? 0)) ops.push({ key: `submit ${key}`, firm: true });
+    if (now && now.attempts > (was?.attempts ?? 0))
+      ops.push({ key: `submit ${key}`, firm: true });
   });
   each(before.viewedActivities, after.viewedActivities, (key, now) => {
     if (now) ops.push({ key: `v/${key}`, value: true });
@@ -70,13 +87,29 @@ export function difference(before: Progress, after: Progress, assessments: Reado
     ops.push({ key: `m/${key}`, value: now ? true : null });
   });
   each(before.assignmentDrafts, after.assignmentDrafts, (key, now) => {
-    ops.push({ key: `d/${key}`, value: now ? { text: now.text ?? "", url: now.url ?? "" } : null });
+    ops.push({
+      key: `d/${key}`,
+      value: now ? { text: now.text ?? "", url: now.url ?? "" } : null,
+    });
   });
-  each(before.assignmentSubmissions, after.assignmentSubmissions, (key, now) => {
-    if (now) ops.push({ key: `f/${key}`, value: { text: now.text, url: now.url, files: now.files } });
-  });
+  each(
+    before.assignmentSubmissions,
+    after.assignmentSubmissions,
+    (key, now) => {
+      if (now)
+        ops.push({
+          key: `f/${key}`,
+          value: { text: now.text, url: now.url, files: now.files },
+        });
+    },
+  );
   each(before.reviews, after.reviews, (key, now) => {
-    ops.push({ key: `r/${key}`, value: now ? { levels: now.levels, points: now.points, note: now.note } : null });
+    ops.push({
+      key: `r/${key}`,
+      value: now
+        ? { levels: now.levels, points: now.points, note: now.note }
+        : null,
+    });
   });
   each(before.bookmarks, after.bookmarks, (key, now) => {
     ops.push({ key: `b/${key}`, value: now && !now.removedAt ? {} : null });
@@ -84,22 +117,37 @@ export function difference(before: Progress, after: Progress, assessments: Reado
   each(before.notes, after.notes, (key, now) => {
     ops.push({ key: `n/${key}`, value: now ?? null });
   });
-  if (after.currentLessonId && (after.currentLessonId !== before.currentLessonId || after.currentActivityId !== before.currentActivityId))
+  if (
+    after.currentLessonId &&
+    (after.currentLessonId !== before.currentLessonId ||
+      after.currentActivityId !== before.currentActivityId)
+  )
     ops.push({
       key: "at",
-      value: { l: after.currentLessonId, ...(after.currentActivityId ? { a: after.currentActivityId } : {}) },
+      value: {
+        l: after.currentLessonId,
+        ...(after.currentActivityId ? { a: after.currentActivityId } : {}),
+      },
     });
   return ops;
 }
 
 /** Typing waits a moment, so a sentence is one record and not forty. */
-const patience = (key: string): number => (key === "at" ? 1500 : key.startsWith("v/") ? 400 : 700);
+const patience = (key: string): number =>
+  key === "at" ? 1500 : key.startsWith("v/") ? 400 : 700;
 
 /**
  * One learner's record of one course. A change shows at once and is sent in order; the program's answer is the truth and
  * replaces what is on the screen as soon as nothing newer waits. What can't be sent is kept in this browser and sent
  * when the program can be reached again.
  */
+/** `findLastIndex`, which the browsers this app allows don't all have. */
+function lastIndex<T>(list: readonly T[], test: (item: T) => unknown): number {
+  let index = list.length - 1;
+  while (index >= 0 && !test(list[index]!)) index--;
+  return index;
+}
+
 export class Learner {
   #view: LearnerView;
   #queue: Op[];
@@ -113,8 +161,16 @@ export class Learner {
   #assessments: ReadonlySet<string>;
   #stop: (() => void)[] = [];
 
-  static async open(course: string, structure: ReaderStructure, signal?: AbortSignal): Promise<Learner> {
-    return new Learner(course, structure, await get<Progress>(`/x/learn/${enc(course)}`, signal));
+  static async open(
+    course: string,
+    structure: ReaderStructure,
+    signal?: AbortSignal,
+  ): Promise<Learner> {
+    return new Learner(
+      course,
+      structure,
+      await get<Progress>(`/x/learn/${enc(course)}`, signal),
+    );
   }
 
   private constructor(
@@ -150,7 +206,8 @@ export class Learner {
         if (change.kind === "library" && this.#queue.length) this.#plan(0); // Theoria is back
         if (change.kind !== "learning" || change.course !== course) return;
         // This page's own writes come back as changes too.
-        if (change.remote || (!this.#sending && Date.now() - this.#sent > 1000)) void this.#reload();
+        if (change.remote || (!this.#sending && Date.now() - this.#sent > 1000))
+          void this.#reload();
       }),
     ];
   }
@@ -175,16 +232,31 @@ export class Learner {
     if (!ops.length) return;
     this.#version++;
     for (const op of ops) {
-      const last = this.#queue.findLastIndex((item) => item.key === op.key || (item.firm && item.key.startsWith("submit ")));
+      const last = lastIndex(
+        this.#queue,
+        (item) =>
+          item.key === op.key || (item.firm && item.key.startsWith("submit ")),
+      );
       // Only the newest value of a record matters, unless an attempt was made in between.
-      if (last >= 0 && this.#queue[last]!.key === op.key && !this.#queue[last]!.firm) this.#queue.splice(last, 1);
+      if (
+        last >= 0 &&
+        this.#queue[last]!.key === op.key &&
+        !this.#queue[last]!.firm
+      )
+        this.#queue.splice(last, 1);
       this.#queue.push({ ...op, at });
     }
     this.#remember();
-    this.#plan(ops.some((op) => op.firm || op.key.startsWith("f/")) ? 0 : Math.min(...ops.map((op) => patience(op.key))), true);
+    this.#plan(
+      ops.some((op) => op.firm || op.key.startsWith("f/"))
+        ? 0
+        : Math.min(...ops.map((op) => patience(op.key))),
+      true,
+    );
   };
 
-  readonly patch = (change: Partial<Progress>): void => this.change({ ...this.#view.progress, ...change } as Progress);
+  readonly patch = (change: Partial<Progress>): void =>
+    this.change({ ...this.#view.progress, ...change } as Progress);
 
   readonly flush = (): void => {
     if (this.#queue.length) void this.#send(true);
@@ -204,7 +276,8 @@ export class Learner {
   #prepare(progress: Progress): Progress {
     let next: LearnerProgress = progress;
     for (const lesson of lessonsOf(this.structure))
-      for (const activity of lesson.activities) next = prepareActivity(next, lesson.id, activity).state;
+      for (const activity of lesson.activities)
+        next = prepareActivity(next, lesson.id, activity).state;
     return next as Progress;
   }
 
@@ -240,10 +313,16 @@ export class Learner {
     const body = { set, ...(submit ? { submit } : {}) };
     try {
       const small = leaving && JSON.stringify(body).length < 60_000;
-      const progress = await post<Progress>(`/x/learn/${enc(this.course)}`, body, small ? { keepalive: true } : {});
+      const progress = await post<Progress>(
+        `/x/learn/${enc(this.course)}`,
+        body,
+        small ? { keepalive: true } : {},
+      );
       this.#done(batch);
-      if (this.#version === version && !this.#queue.length) this.#show({ progress: this.#prepare(progress) });
-      else if (this.#view.unsaved) this.#show({ progress: this.#view.progress });
+      if (this.#version === version && !this.#queue.length)
+        this.#show({ progress: this.#prepare(progress) });
+      else if (this.#view.unsaved)
+        this.#show({ progress: this.#view.progress });
     } catch (reason) {
       if (unreachable(reason)) {
         this.#show({ ...this.#view, unsaved: explain(reason) });
@@ -253,7 +332,9 @@ export class Learner {
       }
       // It was refused, so it would be refused again. The rest still goes out.
       this.#done(batch.length > 1 ? this.#refused(batch, reason) : batch);
-      dispatchEvent(new CustomEvent("theoria-refused", { detail: explain(reason) }));
+      dispatchEvent(
+        new CustomEvent("theoria-refused", { detail: explain(reason) }),
+      );
       if (!this.#queue.length) void this.#reload();
     }
     this.#sending = false;
@@ -262,7 +343,10 @@ export class Learner {
 
   /** Of a refused batch, the records at fault: the one the program names, else all. */
   #refused(batch: readonly Op[], reason: unknown): readonly Op[] {
-    const named = reason instanceof ApiError ? batch.filter((op) => reason.message.includes(`record ${op.key}:`)) : [];
+    const named =
+      reason instanceof ApiError
+        ? batch.filter((op) => reason.message.includes(`record ${op.key}:`))
+        : [];
     return named.length ? named : batch;
   }
 
@@ -277,7 +361,8 @@ export class Learner {
     const version = this.#version;
     try {
       const progress = await get<Progress>(`/x/learn/${enc(this.course)}`);
-      if (this.#version !== version || this.#queue.length || this.#sending) return;
+      if (this.#version !== version || this.#queue.length || this.#sending)
+        return;
       this.#show({ progress: this.#prepare(progress) });
     } catch {
       // The course was removed, or Theoria is away. What is on the screen stays.
@@ -292,7 +377,8 @@ export class Learner {
 
   #remember(): void {
     try {
-      if (this.#queue.length) localStorage.setItem(this.#slot, JSON.stringify(this.#queue));
+      if (this.#queue.length)
+        localStorage.setItem(this.#slot, JSON.stringify(this.#queue));
       else localStorage.removeItem(this.#slot);
     } catch {
       // Storage is blocked or full. It is still sent as long as this page is open.
@@ -305,7 +391,10 @@ export class Learner {
       return kept.filter((op) => {
         // Another device may have moved on since.
         const newer = progress.questions[op.key.slice(2)]?.updatedAt;
-        return typeof op.key === "string" && !(op.key.startsWith("q/") && newer && Date.parse(newer) > op.at);
+        return (
+          typeof op.key === "string" &&
+          !(op.key.startsWith("q/") && newer && Date.parse(newer) > op.at)
+        );
       });
     } catch {
       return [];

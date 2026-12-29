@@ -39,7 +39,9 @@ export function refresh(): Promise<void> {
       snapshot = rest;
       set({ state, connected: true });
     })
-    .catch((reason: unknown) => set({ error: explain(reason), connected: false }))
+    .catch((reason: unknown) =>
+      set({ error: explain(reason), connected: false }),
+    )
     .finally(() => {
       loading = undefined;
       if (again) {
@@ -73,10 +75,13 @@ export function follow(): void {
     source = new EventSource("/x/events");
     source.addEventListener("hello", (event) => {
       heard = Date.now();
-      const { version } = JSON.parse(event.data as string) as { version: string };
+      const { version } = JSON.parse(event.data as string) as {
+        version: string;
+      };
       // After an update the open page is the old one. A new page load gets the new one; nothing is lost by it, because
       // answers are stored as they are given.
-      if (loadedVersion && loadedVersion !== version) dispatchEvent(new Event("theoria-updated"));
+      if (loadedVersion && loadedVersion !== version)
+        dispatchEvent(new Event("theoria-updated"));
       loadedVersion = version;
       set({ connected: true });
       for (const listener of changes) listener({ kind: "library" });
@@ -97,7 +102,11 @@ export function follow(): void {
   addEventListener("online", connect);
   document.addEventListener("visibilitychange", () => {
     // A phone cuts the line of a page in the background.
-    if (document.visibilityState === "visible" && source?.readyState !== EventSource.OPEN) connect();
+    if (
+      document.visibilityState === "visible" &&
+      source?.readyState !== EventSource.OPEN
+    )
+      connect();
   });
 }
 

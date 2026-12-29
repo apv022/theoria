@@ -17,9 +17,14 @@ const withoutHosting = (): Plugin => ({
   enforce: "pre",
   resolveId(source, importer) {
     if (!importer?.startsWith(hosted)) return null;
-    const name = /^\.\/(auth-provider|sync-status|studio-publishing-panel)$/.exec(source)?.[1];
+    const name =
+      /^\.\/(auth-provider|sync-status|studio-publishing-panel)$/.exec(
+        source,
+      )?.[1];
     if (name) return resolve(shims, `${name}.tsx`);
-    const lib = /^\.\.\/lib\/(lesson-address|learner-backup)$/.exec(source)?.[1];
+    const lib = /^\.\.\/lib\/(lesson-address|learner-backup)$/.exec(
+      source,
+    )?.[1];
     if (lib) return resolve(shims, `${lib}.ts`);
     if (/platform|supabase/.test(source))
       throw new Error(`${importer} brings ${source} into the Sol app`);
@@ -33,7 +38,10 @@ const onlyWoff2 = (): Plugin => ({
   enforce: "pre",
   transform(code, id) {
     if (!/katex(\.min)?\.css/.test(id)) return null;
-    return code.replace(/,\s*url\([^)]+\.(?:woff|ttf)\)\s*format\([^)]+\)/g, "");
+    return code.replace(
+      /,\s*url\([^)]+\.(?:woff|ttf)\)\s*format\([^)]+\)/g,
+      "",
+    );
   },
 });
 
@@ -49,9 +57,13 @@ const licences = (): Plugin => ({
         .join("\n\n");
     for (const file of Object.values(bundle))
       for (const id of file.type === "chunk" ? Object.keys(file.modules) : []) {
-        const folder = /^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(id)?.[1];
+        const folder = /^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(
+          id,
+        )?.[1];
         if (!folder || !existsSync(resolve(folder, "package.json"))) continue;
-        const { name, version, license } = JSON.parse(readFileSync(resolve(folder, "package.json"), "utf8")) as {
+        const { name, version, license } = JSON.parse(
+          readFileSync(resolve(folder, "package.json"), "utf8"),
+        ) as {
           name: string;
           version: string;
           license?: string;
@@ -64,7 +76,10 @@ const licences = (): Plugin => ({
       `katex fonts ${(JSON.parse(readFileSync(resolve(katex, "package.json"), "utf8")) as { version: string }).version} (MIT)`,
       text(katex),
     );
-    found.set("UI kit (MIT)", readFileSync(resolve(here, "vendor/ui-kit/LICENSE"), "utf8").trim());
+    found.set(
+      "UI kit (MIT)",
+      readFileSync(resolve(here, "vendor/ui-kit/LICENSE"), "utf8").trim(),
+    );
     const line = "=".repeat(78);
     this.emitFile({
       type: "asset",
@@ -85,11 +100,23 @@ export default defineConfig({
     alias: [
       { find: "next/link", replacement: resolve(shims, "next-link.tsx") },
       { find: "next/image", replacement: resolve(shims, "next-image.tsx") },
-      { find: "next/navigation", replacement: resolve(shims, "next-navigation.ts") },
-      { find: "@theoria/mcf-browser", replacement: resolve(shims, "mcf-browser.ts") },
-      { find: "@theoria/local-store", replacement: resolve(shims, "local-store.ts") },
+      {
+        find: "next/navigation",
+        replacement: resolve(shims, "next-navigation.ts"),
+      },
+      {
+        find: "@theoria/mcf-browser",
+        replacement: resolve(shims, "mcf-browser.ts"),
+      },
+      {
+        find: "@theoria/local-store",
+        replacement: resolve(shims, "local-store.ts"),
+      },
       { find: "@theoria/sync", replacement: resolve(shims, "nothing.ts") },
-      { find: "@theoria/platform-client", replacement: resolve(shims, "nothing.ts") },
+      {
+        find: "@theoria/platform-client",
+        replacement: resolve(shims, "nothing.ts"),
+      },
     ],
   },
   // The website's own service worker isn't here: Sol's keeps the app's files.

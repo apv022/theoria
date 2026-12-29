@@ -9,7 +9,8 @@ interface Chosen {
   readonly at: DOMRect;
 }
 
-const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+const newId = (): string =>
+  crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 const squeeze = (value: string) => value.replace(/\s+/g, " ").trim();
 
 /** Finds a quote in the lesson. Whitespace may differ: the page breaks lines, the note doesn't. */
@@ -17,9 +18,18 @@ export function findQuote(root: Element, quote: string): Range | undefined {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const places: { readonly node: Text; readonly offset: number }[] = [];
   let text = "";
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+  for (
+    let node = walker.nextNode() as Text | null;
+    node;
+    node = walker.nextNode() as Text | null
+  ) {
     // KaTeX keeps a second, hidden copy of every formula for screen readers.
-    if (node.parentElement?.closest(".katex-mathml, button, textarea, .reader-notes")) continue;
+    if (
+      node.parentElement?.closest(
+        ".katex-mathml, button, textarea, .reader-notes",
+      )
+    )
+      continue;
     for (let offset = 0; offset < node.data.length; offset++) {
       const blank = /\s/.test(node.data[offset]!);
       if (blank && (text === "" || text.endsWith(" "))) continue;
@@ -57,7 +67,8 @@ export function useHighlights(notes: Progress["notes"], lesson: string): void {
           .filter((note) => note.lesson === lesson && note.quote)
           .map((note) => {
             const activity =
-              note.activity && document.getElementById(`place-${lesson}:${note.activity}`);
+              note.activity &&
+              document.getElementById(`place-${lesson}:${note.activity}`);
             return findQuote(activity || root, note.quote!);
           })
           .filter((range) => range !== undefined);
@@ -77,7 +88,13 @@ export function useHighlights(notes: Progress["notes"], lesson: string): void {
 }
 
 /** Offers "Highlight" and "Note" beside words that are selected in a lesson. */
-export function SelectionTools({ learner, lesson }: { readonly learner: Learner; readonly lesson: string }) {
+export function SelectionTools({
+  learner,
+  lesson,
+}: {
+  readonly learner: Learner;
+  readonly lesson: string;
+}) {
   const [chosen, setChosen] = useState<Chosen>();
   const [writing, setWriting] = useState<Chosen>();
   const bar = useRef<HTMLDivElement>(null);
@@ -87,10 +104,18 @@ export function SelectionTools({ learner, lesson }: { readonly learner: Learner;
       clearTimeout(timer);
       timer = setTimeout(() => {
         const selection = getSelection();
-        const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
+        const range =
+          selection?.rangeCount && !selection.isCollapsed
+            ? selection.getRangeAt(0)
+            : undefined;
         const inside = range?.commonAncestorContainer;
-        const element = inside instanceof Element ? inside : inside?.parentElement;
-        if (!range || !element?.closest(".reader-lesson") || element.closest(".reader-notes, textarea, input")) {
+        const element =
+          inside instanceof Element ? inside : inside?.parentElement;
+        if (
+          !range ||
+          !element?.closest(".reader-lesson") ||
+          element.closest(".reader-notes, textarea, input")
+        ) {
           setChosen(undefined);
           return;
         }
@@ -99,8 +124,14 @@ export function SelectionTools({ learner, lesson }: { readonly learner: Learner;
           setChosen(undefined);
           return;
         }
-        const activity = element.closest(".reader-activity")?.id.replace(`place-${lesson}:`, "");
-        setChosen({ quote, ...(activity ? { activity } : {}), at: range.getBoundingClientRect() });
+        const activity = element
+          .closest(".reader-activity")
+          ?.id.replace(`place-${lesson}:`, "");
+        setChosen({
+          quote,
+          ...(activity ? { activity } : {}),
+          at: range.getBoundingClientRect(),
+        });
       }, 200);
     };
     document.addEventListener("selectionchange", look);
@@ -114,8 +145,14 @@ export function SelectionTools({ learner, lesson }: { readonly learner: Learner;
     if (!bar.current || !chosen) return;
     const box = bar.current.getBoundingClientRect();
     const below = chosen.at.bottom + 10;
-    const top = below + box.height > innerHeight - 8 ? Math.max(8, chosen.at.top - box.height - 10) : below;
-    const left = Math.min(Math.max(8, chosen.at.left + chosen.at.width / 2 - box.width / 2), innerWidth - box.width - 8);
+    const top =
+      below + box.height > innerHeight - 8
+        ? Math.max(8, chosen.at.top - box.height - 10)
+        : below;
+    const left = Math.min(
+      Math.max(8, chosen.at.left + chosen.at.width / 2 - box.width / 2),
+      innerWidth - box.width - 8,
+    );
     bar.current.style.setProperty("top", `${top}px`);
     bar.current.style.setProperty("left", `${left}px`);
   }, [chosen]);
@@ -127,7 +164,9 @@ export function SelectionTools({ learner, lesson }: { readonly learner: Learner;
       ...(text.trim() ? { text: text.trim() } : {}),
       at: Date.now(),
     };
-    learner.patch({ notes: { ...learner.view().progress.notes, [newId()]: note } });
+    learner.patch({
+      notes: { ...learner.view().progress.notes, [newId()]: note },
+    });
     getSelection()?.removeAllRanges();
     setChosen(undefined);
     setWriting(undefined);
@@ -135,7 +174,13 @@ export function SelectionTools({ learner, lesson }: { readonly learner: Learner;
   return (
     <>
       {chosen && !writing ? (
-        <div className="selection-tools" ref={bar} role="toolbar" aria-label="Selected text" onPointerDown={(event) => event.preventDefault()}>
+        <div
+          className="selection-tools"
+          ref={bar}
+          role="toolbar"
+          aria-label="Selected text"
+          onPointerDown={(event) => event.preventDefault()}
+        >
           <button type="button" onClick={() => save(chosen, "")}>
             Highlight
           </button>
@@ -144,7 +189,13 @@ export function SelectionTools({ learner, lesson }: { readonly learner: Learner;
           </button>
         </div>
       ) : null}
-      {writing ? <NoteDialog quote={writing.quote} onClose={() => setWriting(undefined)} onSave={(text) => save(writing, text)} /> : null}
+      {writing ? (
+        <NoteDialog
+          quote={writing.quote}
+          onClose={() => setWriting(undefined)}
+          onSave={(text) => save(writing, text)}
+        />
+      ) : null}
     </>
   );
 }
@@ -169,7 +220,11 @@ function NoteDialog({
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!value.trim() && !quote} onClick={() => onSave(value)}>
+          <Button
+            variant="primary"
+            disabled={!value.trim() && !quote}
+            onClick={() => onSave(value)}
+          >
             Save
           </Button>
         </>
@@ -178,7 +233,14 @@ function NoteDialog({
       {quote ? <blockquote className="note-quote">{quote}</blockquote> : null}
       <label className="ui-field" htmlFor={id}>
         <span className="ui-label">Note</span>
-        <textarea id={id} className="ui-textarea" rows={5} autoFocus value={value} onChange={(event) => setValue(event.target.value)} />
+        <textarea
+          id={id}
+          className="ui-textarea"
+          rows={5}
+          autoFocus
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
       </label>
     </Dialog>
   );
@@ -229,7 +291,9 @@ export function LessonNotes({
                     onClick={() => {
                       const root = document.querySelector(".reader-lesson");
                       const range = root && findQuote(root, note.quote!);
-                      range?.startContainer.parentElement?.scrollIntoView({ block: "center" });
+                      range?.startContainer.parentElement?.scrollIntoView({
+                        block: "center",
+                      });
                     }}
                   >
                     {note.quote}
@@ -237,13 +301,24 @@ export function LessonNotes({
                 ) : null}
                 {note.text ? <p>{note.text}</p> : null}
               </div>
-              <IconButton icon="edit" label="Edit this note" onClick={() => setEditing(id)} />
-              <IconButton icon="trash" label="Delete this note" onClick={() => write(id, undefined)} />
+              <IconButton
+                icon="edit"
+                label="Edit this note"
+                onClick={() => setEditing(id)}
+              />
+              <IconButton
+                icon="trash"
+                label="Delete this note"
+                onClick={() => write(id, undefined)}
+              />
             </li>
           ))}
         </ul>
       ) : (
-        <p className="ui-hint">Select words in the lesson to highlight them or write something beside them.</p>
+        <p className="ui-hint">
+          Select words in the lesson to highlight them or write something beside
+          them.
+        </p>
       )}
       {editing !== undefined ? (
         <NoteDialog
@@ -251,9 +326,15 @@ export function LessonNotes({
           text={current?.text}
           onClose={() => setEditing(undefined)}
           onSave={(text) => {
-            const { text: _old, ...rest } = current ?? { lesson, at: Date.now() };
+            const { text: _old, ...rest } = current ?? {
+              lesson,
+              at: Date.now(),
+            };
             void _old;
-            write(editing || newId(), { ...rest, ...(text.trim() ? { text: text.trim() } : {}) });
+            write(editing || newId(), {
+              ...rest,
+              ...(text.trim() ? { text: text.trim() } : {}),
+            });
             setEditing(undefined);
           }}
         />

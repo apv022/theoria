@@ -18,7 +18,13 @@ const fold = (value: string) =>
   [...value].map((c) => c.normalize("NFD")[0]!.toLowerCase()).join("");
 
 /** Marks the words that were looked for. */
-function Marked({ text, query }: { readonly text: string; readonly query: string }) {
+function Marked({
+  text,
+  query,
+}: {
+  readonly text: string;
+  readonly query: string;
+}) {
   const words = fold(query).split(/\s+/).filter(Boolean);
   const folded = fold(text);
   if (folded.length !== text.length || !words.length) return <>{text}</>;
@@ -29,7 +35,10 @@ function Marked({ text, query }: { readonly text: string; readonly query: string
     let length = 0;
     for (const word of words) {
       const found = folded.indexOf(word, at);
-      if (found >= 0 && (next < 0 || found < next || (found === next && word.length > length))) {
+      if (
+        found >= 0 &&
+        (next < 0 || found < next || (found === next && word.length > length))
+      ) {
         next = found;
         length = word.length;
       }
@@ -41,7 +50,9 @@ function Marked({ text, query }: { readonly text: string; readonly query: string
   parts.push(text.slice(at));
   return (
     <>
-      {parts.map((part, index) => (typeof part === "string" ? part : <mark key={index}>{part.hit}</mark>))}
+      {parts.map((part, index) =>
+        typeof part === "string" ? part : <mark key={index}>{part.hit}</mark>,
+      )}
     </>
   );
 }
@@ -50,7 +61,10 @@ export function SearchPage() {
   const { state } = useApp();
   const query = useLocation().searchParams.get("q") ?? "";
   const [text, setText] = useState(query);
-  const [found, setFound] = useState<{ readonly query: string; readonly hits: readonly Hit[] }>();
+  const [found, setFound] = useState<{
+    readonly query: string;
+    readonly hits: readonly Hit[];
+  }>();
   const [error, setError] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -59,7 +73,10 @@ export function SearchPage() {
   useEffect(() => {
     const words = text.trim();
     const timer = setTimeout(() => {
-      navigate(words ? `/search?q=${encodeURIComponent(words)}` : "/search", { replace: true, keep: true });
+      navigate(words ? `/search?q=${encodeURIComponent(words)}` : "/search", {
+        replace: true,
+        keep: true,
+      });
       if (words.length < 2) {
         setFound(undefined);
         return;
@@ -75,7 +92,8 @@ export function SearchPage() {
     return () => clearTimeout(timer);
   }, [text]);
   const groups = new Map<string, Hit[]>();
-  for (const hit of found?.hits ?? []) groups.set(hit.course, [...(groups.get(hit.course) ?? []), hit]);
+  for (const hit of found?.hits ?? [])
+    groups.set(hit.course, [...(groups.get(hit.course) ?? []), hit]);
   return (
     <main className="page">
       <PageHead title="Search" />
@@ -102,10 +120,17 @@ export function SearchPage() {
             : "Titles, text and questions of all your courses."}
       </p>
       {found && !found.hits.length ? (
-        <Empty title="Nothing found">All the words have to be in the same lesson. Try fewer, or another form of a word.</Empty>
+        <Empty title="Nothing found">
+          All the words have to be in the same lesson. Try fewer, or another
+          form of a word.
+        </Empty>
       ) : null}
       {[...groups].map(([course, hits]) => (
-        <section className="search-group" key={course} aria-label={hits[0]!.course_title}>
+        <section
+          className="search-group"
+          key={course}
+          aria-label={hits[0]!.course_title}
+        >
           <h2>{hits[0]!.course_title}</h2>
           <ul className="ui-list" data-variant="grouped">
             {hits.map((hit) => (

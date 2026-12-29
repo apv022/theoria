@@ -15,7 +15,9 @@ export async function rollback(course: Course): Promise<void> {
   await attempt(async () => {
     const done = await act<{ to: string }>("rollback", { course: course.key });
     await refresh();
-    say(`${course.title} is at version ${done.to || "without a number"} again.`);
+    say(
+      `${course.title} is at version ${done.to || "without a number"} again.`,
+    );
   });
 }
 
