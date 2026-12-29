@@ -5860,3 +5860,58 @@ input[type="file"] {
 :root[data-theme="dark"] .library-progress {
   background: var(--line);
 }
+
+.draft-card-grid {
+  gap: 1.25rem;
+  border: 0;
+  background: none;
+}
+.draft-card {
+  border: 1px solid var(--line);
+}
+.draft-card summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.draft-card summary::before {
+  content: "▸";
+  width: 1.2em;
+}
+.draft-card details[open] > summary::before {
+  content: "▾";
+}
+.source-editor-panel > header {
+  flex-wrap: wrap;
+}
+.source-editor-panel > header > div {
+  min-width: 0;
+}
+.source-editor-panel h2 {
+  font: 600 1rem/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+.source-boundary h2 {
+  margin-bottom: 0.75rem;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+.source-boundary p {
+  max-width: 60ch;
+}
+.source-boundary .button {
+  margin-top: 1rem;
+}
+.creation-toolbar .button,
+.creation-toolbar .status {
+  white-space: nowrap;
+}
+.creation-toolbar nav,
+.creation-toolbar .actions {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+.studio-create h2 {
+  margin-bottom: 0.6rem;
+  line-height: 1.15;
+}

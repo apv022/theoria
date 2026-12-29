@@ -157,7 +157,7 @@ function Diagnostics({
         <div className="validation-empty">
           <span aria-hidden="true">◇</span>
           <strong>No diagnostics</strong>
-          <p>Real worker validation results appear here.</p>
+          <p>Problems in the course are listed here after a check.</p>
         </div>
       )}
     </aside>
@@ -1932,23 +1932,25 @@ export function StudioDraftWorkspace({
         {draft.visualEditing !== "supported" &&
         !["source", "preview", "publish"].includes(draft.editor.section) ? (
           <section className="source-boundary">
-            <p className="section-label">Explicit round-trip boundary</p>
+            <p className="section-label">Imported course</p>
             <h2>
               {draft.visualEditing === "source-only"
-                ? "This package is source-only."
-                : "Imported source is preserved exactly."}
+                ? "This package can only be edited as source."
+                : "The files are still exactly as you imported them."}
             </h2>
             <p>
-              Visual regeneration can rewrite formatting and cannot represent
-              referenced question-bank objects. Nothing will be overwritten
-              until you explicitly continue.
+              The forms write the course files anew. Your text and questions
+              stay, but the layout and comments of the files can change, and
+              questions drawn from a question bank can’t be edited this way.
+              Nothing changes until you continue. Source edits the files as they
+              are.
             </p>
             {draft.visualEditing === "requires-regeneration" && pkg ? (
               <Button
                 onClick={() => {
                   if (
                     confirm(
-                      "Regenerate supported MCF files from the validated model? The original archive remains available for export.",
+                      "Write the course files anew so the forms can edit them? You can still export the original archive.",
                     )
                   )
                     setDraft(

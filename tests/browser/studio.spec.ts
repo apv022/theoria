@@ -146,7 +146,7 @@ test("imports feature source losslessly, exposes the regeneration boundary, and 
   await page.getByRole("link", { name: "Open draft" }).click();
   await expect(
     page.getByRole("heading", {
-      name: "Imported source is preserved exactly.",
+      name: "The files are still exactly as you imported them.",
     }),
   ).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
