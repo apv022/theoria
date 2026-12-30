@@ -22,9 +22,9 @@ export default async function ConfirmEmailPage({
         <p className="section-label">Theoria account</p>
         <h1>Confirm your email address</h1>
         <p>
-          When you are ready, confirm this email address to finish creating
-          your account. This page does not use the confirmation link until you
-          press the button.
+          When you are ready, confirm this email address to finish creating your
+          account. This page does not use the confirmation link until you press
+          the button.
         </p>
         <ConfirmEmailForm
           tokenHash={query.token_hash ?? ""}
