@@ -12,3 +12,4 @@ apps/sol/dist/**
 apps/sol/web/vendor/**
 apps/sol/app.json
 apps/sol/testdata/**
+fixtures/sources/interactive-showcase/**

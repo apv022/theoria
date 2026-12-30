@@ -2280,7 +2280,7 @@ packages:
     engines: {node: '>= 0.4'}
 
   mcf-npm@file:vendor/mcf-npm-1.2.0-rc.1.tgz:
-    resolution: {integrity: sha512-3rRDnKKPnrY48StJ+5/n+Akl3V9y1nKw/znj7zelfmQWxny+ZSljyiV2l4+H/0TsT44X1P1rk6FFYbMrSalwMA==, tarball: file:vendor/mcf-npm-1.2.0-rc.1.tgz}
+    resolution: {integrity: sha512-uNb6jWxyqqkWCZjwoRU+GJJI/7HX+tmS9eVK8pwDJ/BVGwLCH/Q3wpIGt4rEi/BeYH1MwvI+MHVh8E15nF52gg==, tarball: file:vendor/mcf-npm-1.2.0-rc.1.tgz}
     version: 1.2.0-rc.1
     engines: {node: '>=20'}
     hasBin: true

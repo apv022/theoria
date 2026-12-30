@@ -24,6 +24,11 @@ const parseMetadata = (value: string): Omit<PublishingRequest, "archive"> => {
   const parsed: unknown = JSON.parse(value);
   if (!record(parsed))
     throw new Error("Publishing metadata must be an object.");
+  // The database accepts released versions only (package_versions_mcf).
+  if (parsed.mcfVersion === "1.2-rc.1")
+    throw new Error(
+      "MCF 1.2 is a release candidate and can't be published yet. Export the draft as MCF 1.1 and publish that.",
+    );
   if (
     (parsed.packageId !== undefined &&
       (typeof parsed.packageId !== "string" || !uuid.test(parsed.packageId))) ||
