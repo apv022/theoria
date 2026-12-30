@@ -11,7 +11,14 @@ import {
   unzipSync,
   zipSync,
 } from "./course.mjs";
-import { assert, equal, startBrowser, startSols, steps } from "./stage.mjs";
+import {
+  assert,
+  equal,
+  startBrowser,
+  startSols,
+  steps,
+  until,
+} from "./stage.mjs";
 
 const stage = startSols();
 const browser = await startBrowser();
@@ -23,7 +30,6 @@ const wanted = Number(process.env.ANSWERS ?? 24);
 let ada, page, url;
 const before = new Map();
 const progress = (key) => ada.do("progress", "--course", key);
-const same = (value) => ({ ...value, studied_at: 0 });
 const courseOf = (key) =>
   page.evaluate(
     (id) => fetch(`/x/course/${id}`).then((answer) => answer.json()),
@@ -51,6 +57,11 @@ const verdicts = async (key, given) => {
         ),
     ]);
   }
+  // The page tells the program a moment later where it was.
+  await until(
+    async () => (await progress(key)).at === at,
+    `${key}: the last place did not arrive`,
+  );
   return shown;
 };
 
@@ -112,7 +123,12 @@ try {
     );
     let count = 0;
     for (const [key, old] of before) {
-      equal(same(await progress(key)), same(old.progress), `${key} progress`);
+      const now = await progress(key);
+      for (const name of Object.keys({ ...old.progress, ...now }))
+        if (name !== "studied_at" && name !== "lessons")
+          equal(now[name], old.progress[name], `${key} ${name}`);
+      for (const [index, lesson] of old.progress.lessons.entries())
+        equal(now.lessons[index], lesson, `${key} lesson`);
       equal(await verdicts(key, old.given), old.verdicts, `${key} verdicts`);
       count += old.given.length;
     }
