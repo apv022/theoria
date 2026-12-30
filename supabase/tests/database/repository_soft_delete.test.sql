@@ -171,10 +171,10 @@ select results_eq(
   'immutable versions remain stored'
 );
 select results_eq(
-  $$select package_id from public.packages
+  $$select parent_version_id from public.packages
     where id = 'bbbbbbbb-0000-4000-8000-000000000002'$$,
-  array['bbbbbbbb-0000-4000-8000-000000000002'::uuid],
-  'descendant lineage remains structurally intact'
+  array['aaaaaaaa-1000-4000-8000-000000000001'::uuid],
+  'descendants retain the exact parent version'
 );
 select results_eq(
   $$select parent_package_id from public.packages
