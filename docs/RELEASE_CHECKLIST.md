@@ -8,8 +8,7 @@ For the owner. Nothing here was run against anything remote.
   study mode and Studio on your phone.
 - Read `supabase/migrations/20261228000000_unlisted_privacy_and_sync_order.sql`. Its first comment says what changes.
 - Import a course with figures (`fixtures/sources/interactive-showcase`, packed with `mcf-go pack`) and move some on your phone.
-- MCF 1.2 is a release candidate. This release opens it and writes it when an author chooses it; it can't be published. If you
-  don't want that yet, release the branch `feature/sol-app` instead.
+- MCF 1.2 is a release candidate. This release opens it and writes it when an author chooses it; it can't be published.
 - CI must be green. Locally: `pnpm verify`, `pnpm test:browser`, `bash scripts/test-database.sh`.
 
 ## 2. Environment
@@ -32,7 +31,7 @@ which works too.
 
 ## 4. Way back
 
-- **Site:** promote the previous deployment in Vercel. Tested with the live build: courses and progress open, open pages get
+- **Site:** promote the previous deployment in Vercel, `7be25eb` or later (an older one can't open the browser database). Tested with the live build: courses and progress open, open pages get
   "An application update is ready". Bookmarks, reviews and assignment drafts are not shown by the old version, and it
   can't open courses in MCF 1.2; they stay stored.
 - **Database:** run `supabase/rollback/20261228000000_unlisted_privacy_and_sync_order.sql` in one transaction, then

@@ -2,8 +2,9 @@
 
 ## State
 
-Branch `feature/mcf-1.2`, on top of `feature/sol-app`, on top of `audit/hosted`, on top of live `16cce08`. Not pushed,
-not deployed. It reads and writes MCF 1.1 and the release candidate 1.2-rc.1 in the website, the Studio and the Sol app. What
+Branch `feature/mcf-1.2`, on top of `feature/sol-app` and `audit/hosted`, with `master` `7be25eb` (Course Factory, provider
+settings, Batch Upload) merged in on 2026-12-30. Not pushed, not deployed. This is the branch to release: the two others lack
+that merge and use the older browser database. It reads and writes MCF 1.1 and the release candidate 1.2-rc.1 in the website, the Studio and the Sol app. What
 was found and fixed is in [AUDIT.md](AUDIT.md), what the owner does before a release in
 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md). The one new migration waits for the owner; 1.2 adds none.
 
@@ -11,8 +12,10 @@ Vendored: `mcf-npm` 1.2.0-rc.1 from commit `57a5360` (`npm pack`), and `mcf-go` 
 
 ## Decisions
 
-- Browser data keeps its format (IndexedDB version 5, progress `schema: 1`). New fields are optional, so the live
-  release still opens it after a rollback.
+- Browser data keeps the format of `master` (IndexedDB version 6, progress `schema: 1`). New fields are optional, so `7be25eb`
+  still opens it after a rollback. A build from before `7be25eb` doesn't: it asks for version 5.
+- "Sign out and empty this browser" also removes the provider keys. Course Factory and Batch Upload open without a network.
+  Batch Upload checks 1.2 courses but doesn't publish them.
 - A lesson change is a change of address inside the open page (`lib/lesson-address.ts`), without a server request.
 - The service worker is registered as `/sw.js?v=<build>`. One cache for each build. `/read/offline`, `/studio/offline`
   and `/preview/offline` are the empty pages that serve every id without a network (`components/addressed.tsx`).

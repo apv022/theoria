@@ -1,6 +1,6 @@
 # Audit of the hosted app
 
-December 2026. Compared: live `16cce08` and branch `audit/hosted`. "What someone sees" describes the live version.
+December 2026. Compared: `16cce08`, live until 29 December, and branch `audit/hosted`. "What someone sees" describes the live version.
 Method: reading the code, unit and browser tests, pgTAP on a local Postgres, and all six Spring 2027 courses
 (374 lessons) walked and answered in a production build. Nothing remote was changed.
 
