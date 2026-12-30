@@ -38,3 +38,11 @@ which works too.
 - **Database:** run `supabase/rollback/20261228000000_unlisted_privacy_and_sync_order.sql` in one transaction, then
   `supabase migration repair --status reverted 20261228000000`. Do this **before or together with** going back to the old
   site, or unlisted courses say "not found" there. It touches no rows; the test script checks that it leaves no difference.
+
+## Packages with known faults
+
+On 2026-12-30 `pnpm audit --prod` listed 5 critical and 14 high advisories for the live packages, most of them for Next.js 16.2.11
+(image optimization, server actions, `use cache`, `next/og`) and `sharp`. Which of them reach this site on Vercel is not proven;
+the packages are updated here (Next.js 16.5.3, DOMPurify 3.5.2, and the overrides in `pnpm-workspace.yaml`). Left: one low advisory
+of KaTeX, whose fix is a breaking version, and one moderate of `semver` in a build tool. Branch `security/packages` holds only this
+update on top of the live version, for a release before everything else.

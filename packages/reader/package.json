@@ -13,7 +13,7 @@
   "dependencies": {
     "@theoria/mcf-browser": "workspace:*",
     "@theoria/package-model": "workspace:*",
-    "dompurify": "3.2.6",
+    "dompurify": "3.5.2",
     "katex": "0.16.22",
     "marked": "16.1.1",
     "mcf-npm": "file:../../vendor/mcf-npm-1.2.0-rc.1.tgz"

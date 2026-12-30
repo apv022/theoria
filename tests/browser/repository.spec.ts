@@ -178,7 +178,9 @@ test("search, filters, stable sorting, and pagination use shareable URLs", async
   await seed(page);
   await page.goto("/explore");
   await page
-    .getByLabel("Search courses and learning resources")
+    .getByRole("searchbox", {
+      name: "Search courses and learning resources",
+    })
     .fill("calculus");
   await expect(page).toHaveURL(/\/explore$/);
   await expect(

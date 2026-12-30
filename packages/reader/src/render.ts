@@ -279,6 +279,8 @@ export function renderRichContent(
     marked.parse(markdown, { async: false, gfm: true, renderer }),
     purify,
   );
+  // Null only for input that is no text, which marked never returns.
+  if (!fragment) return { html: "", hasRemoteResources: false };
   let hasRemoteResources = false;
   const document = fragment.ownerDocument;
   const lessonsBySource = new Map(
