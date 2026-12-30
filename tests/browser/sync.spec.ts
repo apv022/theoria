@@ -89,6 +89,29 @@ async function localSyncDebug(page: Page) {
   });
 }
 
+/** "Saved locally" may still be about the draft before the last key, so look at what is stored. */
+async function draftStored(page: Page, text: string) {
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const database = await new Promise<IDBDatabase>((resolve, reject) => {
+          const request = indexedDB.open("theoria", 5);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        return new Promise<string>((resolve, reject) => {
+          const request = database
+            .transaction("drafts")
+            .objectStore("drafts")
+            .getAll();
+          request.onsuccess = () => resolve(JSON.stringify(request.result));
+          request.onerror = () => reject(request.error);
+        }).finally(() => database.close());
+      }),
+    )
+    .toContain(text);
+}
+
 async function newSignedInDevice(
   browser: Browser,
 ): Promise<{ context: BrowserContext; page: Page }> {
@@ -208,11 +231,13 @@ test("two-device draft conflicts preserve a labelled copy", async ({
   await second.page
     .getByLabel("Title", { exact: true })
     .fill("Second Device Edit");
+  await draftStored(second.page, "Second Device Edit");
   await expect(second.page.getByText("Saved locally")).toBeVisible();
 
   await page.goto(draftUrl);
   await page.getByRole("button", { name: "metadata", exact: true }).click();
   await page.getByLabel("Title", { exact: true }).fill("First Device Edit");
+  await draftStored(page, "First Device Edit");
   await expect(page.getByText("Saved locally")).toBeVisible();
   await page.goto("/settings/sync");
   await page.getByRole("button", { name: "Sync now" }).click();
