@@ -77,6 +77,37 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     };
   }, [platform]);
 
+  // The page was opened while the network was away: ask again when it is back, without a reload.
+  useEffect(() => {
+    if (event !== "unavailable") return;
+    let active = true;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = () => {
+      failures += 1;
+      clearTimeout(timer);
+      timer = setTimeout(() => void ask(), syncRetryDelay(failures));
+    };
+    const ask = async () => {
+      try {
+        const next = await platform.authentication.currentIdentity();
+        if (!active) return;
+        setIdentity(next);
+        setEvent(next ? "signed-in" : "signed-out");
+      } catch {
+        if (active) wait();
+      }
+    };
+    const reconnected = () => void ask();
+    wait();
+    addEventListener("online", reconnected);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      removeEventListener("online", reconnected);
+    };
+  }, [event, platform]);
+
   useEffect(() => {
     if (!localStore) return;
     let active = true;
