@@ -3,6 +3,31 @@ import { expect, test, type Page } from "@playwright/test";
 const fixtureRoot = `${process.cwd()}/fixtures/local`;
 const small = `${fixtureRoot}/minimal-1.1.mcf.zip`;
 
+// A visible change can precede the IndexedDB commit. Do not tear down the
+// document until the same state is readable from a separate transaction.
+function savedReaderState(page: Page, store: "library" | "progress") {
+  return page.evaluate(
+    (name) =>
+      new Promise<boolean>((resolve, reject) => {
+        const request = indexedDB.open("theoria");
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const rows = db.transaction(name).objectStore(name).getAll();
+          rows.onsuccess = () =>
+            resolve(
+              rows.result.length === 1 &&
+                (name === "library" ||
+                  Object.values(rows.result[0].lessons).some(Boolean)),
+            );
+          rows.onerror = () => reject(rows.error);
+          db.close();
+        };
+      }),
+    store,
+  );
+}
+
 async function importSmall(page: Page) {
   await page.goto("/library");
   await page.locator('input[type="file"]').setInputFiles(small);
@@ -26,6 +51,7 @@ test("source import validates into the library and resumes exact progress", asyn
 }) => {
   await importSmall(page);
   await page.getByRole("button", { name: "Mark notes complete" }).click();
+  await expect.poll(() => savedReaderState(page, "progress")).toBe(true);
   await expect(page.getByText("Lesson complete")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Lesson complete")).toBeVisible();
@@ -50,27 +76,7 @@ test("compiler output can be referenced by the library and opened in the reader"
   ).toBeVisible();
   await page.getByRole("button", { name: "Add to library" }).click();
   // Navigation tears down the document. Confirm the async library write first.
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          new Promise<number>((resolve, reject) => {
-            const request = indexedDB.open("theoria");
-            request.onerror = () => reject(request.error);
-            request.onsuccess = () => {
-              const db = request.result;
-              const count = db
-                .transaction("library")
-                .objectStore("library")
-                .count();
-              count.onsuccess = () => resolve(count.result);
-              count.onerror = () => reject(count.error);
-              db.close();
-            };
-          }),
-      ),
-    )
-    .toBe(1);
+  await expect.poll(() => savedReaderState(page, "library")).toBe(true);
   await page.goto("/library");
   await page.getByRole("link", { name: "Start learning" }).click();
   await expect(
@@ -101,6 +107,7 @@ test("opened package reloads and persists while offline", async ({
 }) => {
   await importSmall(page);
   await page.getByRole("button", { name: "Mark notes complete" }).click();
+  await expect.poll(() => savedReaderState(page, "progress")).toBe(true);
   await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) {
@@ -120,7 +127,7 @@ test("opened package reloads and persists while offline", async ({
     }
   });
   await page.reload();
-  await page.waitForTimeout(500);
+  await expect(page.getByText("Lesson complete")).toBeVisible();
   await context.setOffline(true);
   try {
     await page.reload();

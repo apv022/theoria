@@ -194,6 +194,7 @@ test("two-device draft conflicts preserve a labelled copy", async ({
   await page.getByRole("button", { name: "Upload local data" }).click();
   await expect(page.getByText(/Sync complete:/)).toBeVisible();
   await page.getByRole("button", { name: "Pause sync" }).click();
+  await expect(page.getByText(/Background sync paused/)).toBeVisible();
 
   const second = await newSignedInDevice(browser);
   await second.page.goto("/settings/sync");
@@ -202,6 +203,7 @@ test("two-device draft conflicts preserve a labelled copy", async ({
     .click();
   await expect(second.page.getByText(/1 downloaded/)).toBeVisible();
   await second.page.getByRole("button", { name: "Pause sync" }).click();
+  await expect(second.page.getByText(/Background sync paused/)).toBeVisible();
 
   await second.page.goto(new URL(draftUrl).pathname);
   await second.page
