@@ -177,23 +177,23 @@ test("search, filters, stable sorting, and pagination use shareable URLs", async
 }) => {
   await seed(page);
   await page.goto("/explore");
-  await page
-    .getByLabel("Search courses and learning resources")
-    .fill("calculus");
+  // During route transitions Next can retain a hidden copy of the old form.
+  const searchBox = page
+    .getByLabel("Search courses and learning resources", { exact: true })
+    .filter({ visible: true });
+  await searchBox.fill("calculus");
   await expect(page).toHaveURL(/\/explore$/);
   await expect(
     page
       .getByRole("heading", { name: "11 public packages", exact: true })
       .last(),
   ).toBeVisible();
-  await page.getByLabel("Search courses and learning resources").press("Enter");
+  await searchBox.press("Enter");
   await expect(page).toHaveURL(/q=calculus/);
   await expect(
     page.getByRole("heading", { name: "Calculus Foundations" }),
   ).toBeVisible();
-  await page
-    .getByLabel("Search courses and learning resources")
-    .fill("planetary");
+  await searchBox.fill("planetary");
   await expect(page).toHaveURL(/q=calculus/);
   await expect(
     page.getByRole("heading", { name: "Calculus Foundations" }),
@@ -205,22 +205,14 @@ test("search, filters, stable sorting, and pagination use shareable URLs", async
   ).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/q=calculus/);
-  await expect(
-    page.getByLabel("Search courses and learning resources"),
-  ).toHaveValue("calculus");
+  await expect(searchBox).toHaveValue("calculus");
   await page.goForward();
   await expect(page).toHaveURL(/q=planetary/);
-  await expect(
-    page.getByLabel("Search courses and learning resources"),
-  ).toHaveValue("planetary");
-  await page
-    .getByLabel("Search courses and learning resources")
-    .fill("derivative");
-  await page.getByLabel("Search courses and learning resources").press("Enter");
-  await page
-    .getByLabel("Search courses and learning resources")
-    .fill("planetary");
-  await page.getByLabel("Search courses and learning resources").press("Enter");
+  await expect(searchBox).toHaveValue("planetary");
+  await searchBox.fill("derivative");
+  await searchBox.press("Enter");
+  await searchBox.fill("planetary");
+  await searchBox.press("Enter");
   await expect(page).toHaveURL(/q=planetary/);
   await expect(
     page.getByRole("heading", { name: "Earth Science" }),
