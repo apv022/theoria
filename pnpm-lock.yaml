@@ -118,9 +118,15 @@ importers:
       '@supabase/ssr':
         specifier: 0.12.4
         version: 0.12.4(@supabase/supabase-js@2.111.0)
+      '@theoria/ai-provider':
+        specifier: workspace:*
+        version: link:../../packages/ai-provider
       '@theoria/authoring':
         specifier: workspace:*
         version: link:../../packages/authoring
+      '@theoria/creation-tools':
+        specifier: workspace:*
+        version: link:../../packages/creation-tools
       '@theoria/local-store':
         specifier: workspace:*
         version: link:../../packages/local-store
@@ -165,6 +171,8 @@ importers:
         specifier: 19.1.7
         version: 19.1.7(@types/react@19.1.9)
 
+  packages/ai-provider: {}
+
   packages/authoring:
     dependencies:
       '@theoria/mcf-browser':
@@ -180,8 +188,27 @@ importers:
         specifier: 2.9.0
         version: 2.9.0
 
+  packages/creation-tools:
+    dependencies:
+      '@theoria/ai-provider':
+        specifier: workspace:*
+        version: link:../ai-provider
+      '@theoria/mcf-browser':
+        specifier: workspace:*
+        version: link:../mcf-browser
+    devDependencies:
+      '@theoria/authoring':
+        specifier: workspace:*
+        version: link:../authoring
+      mcf-npm:
+        specifier: file:../../vendor/mcf-npm-1.2.0-rc.1.tgz
+        version: file:vendor/mcf-npm-1.2.0-rc.1.tgz
+
   packages/local-store:
     dependencies:
+      '@theoria/ai-provider':
+        specifier: workspace:*
+        version: link:../ai-provider
       '@theoria/package-model':
         specifier: workspace:*
         version: link:../package-model
@@ -279,6 +306,9 @@ importers:
 
   packages/ui:
     dependencies:
+      '@theoria/ai-provider':
+        specifier: workspace:*
+        version: link:../ai-provider
       next:
         specifier: 16.5.3
         version: 16.5.3(@babel/core@7.29.7)(@playwright/test@1.61.1)(@types/node@24.1.0)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)

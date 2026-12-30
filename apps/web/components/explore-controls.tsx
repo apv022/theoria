@@ -39,6 +39,7 @@ export function ExploreControls({
   const [offline, setOffline] = useState(false);
   const [pending, startTransition] = useTransition();
   const firstPage = useRef(true);
+  const editingQuery = useRef(false);
 
   useEffect(() => {
     const update = () => setOffline(!navigator.onLine);
@@ -51,26 +52,28 @@ export function ExploreControls({
     };
   }, []);
 
-  // Results of one search can arrive while the next one is being typed. Only take the fields from
-  // the address when it changed for another reason, like the Back button.
-  const submitted = useRef<string>(undefined);
+  // An earlier response may arrive after the next search has been typed.
+  // Back and Forward still restore the query from the URL.
   useEffect(() => {
-    if (submitted.current !== undefined) {
-      if (submitted.current === parameters.toString())
-        submitted.current = undefined;
-      return;
-    }
-    setText(query.q ?? "");
-    setLevel(query.level ?? "");
-    setLanguage(query.language ?? "");
-  }, [parameters, query.q, query.level, query.language]);
+    const reset = () => {
+      editingQuery.current = false;
+    };
+    addEventListener("popstate", reset);
+    return () => removeEventListener("popstate", reset);
+  }, []);
+  useEffect(() => {
+    if (!editingQuery.current) setText(query.q ?? "");
+  }, [query.q]);
+  useEffect(() => setLevel(query.level ?? ""), [query.level]);
+  useEffect(() => setLanguage(query.language ?? ""), [query.language]);
 
   useEffect(() => {
     if (firstPage.current) {
       firstPage.current = false;
       return;
     }
-    document.querySelector<HTMLElement>("#repository-results")?.focus();
+    if (!editingQuery.current)
+      document.querySelector<HTMLElement>("#repository-results")?.focus();
   }, [parameters]);
 
   const update = (name: string, value: string) =>
@@ -80,6 +83,7 @@ export function ExploreControls({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    editingQuery.current = false;
     const next = new URLSearchParams(parameters);
     const fields: readonly (readonly [string, string])[] = [
       ["q", text.trim()],
@@ -92,7 +96,6 @@ export function ExploreControls({
     }
     next.delete("page");
     const serialized = next.toString();
-    submitted.current = serialized;
     startTransition(() =>
       router.push(`/explore${serialized ? `?${serialized}` : ""}`, {
         scroll: false,
@@ -133,7 +136,10 @@ export function ExploreControls({
             value={text}
             maxLength={160}
             placeholder="Title, description, subject, keyword, or creator"
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              editingQuery.current = true;
+              setText(event.target.value);
+            }}
           />
         </label>
         <label className="field">

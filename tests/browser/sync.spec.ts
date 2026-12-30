@@ -54,7 +54,7 @@ async function syncState(page: Page) {
 async function localOutbox(page: Page) {
   return page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("theoria", 5);
+      const request = indexedDB.open("theoria");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -72,7 +72,7 @@ async function localOutbox(page: Page) {
 async function localSyncDebug(page: Page) {
   return page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("theoria", 5);
+      const request = indexedDB.open("theoria");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -192,6 +192,8 @@ test("offline edits queue durably and resume after reconnect", async ({
   await expect(page.getByText(/Sync complete:/)).toBeVisible();
 
   await page.goto(draftUrl);
+  // Go offline after the claimed document has loaded for this account.
+  await expect(page.getByText("Owned by @sync_creator")).toBeVisible();
   await context.setOffline(true);
   await page.getByRole("button", { name: "metadata", exact: true }).click();
   await page.getByLabel("Title", { exact: true }).fill("Offline Draft Edit");
@@ -215,6 +217,7 @@ test("two-device draft conflicts preserve a labelled copy", async ({
   await page.getByRole("button", { name: "Upload local data" }).click();
   await expect(page.getByText(/Sync complete:/)).toBeVisible();
   await page.getByRole("button", { name: "Pause sync" }).click();
+  await expect(page.getByText(/Background sync paused/)).toBeVisible();
 
   const second = await newSignedInDevice(browser);
   await second.page.goto("/settings/sync");
@@ -223,6 +226,7 @@ test("two-device draft conflicts preserve a labelled copy", async ({
     .click();
   await expect(second.page.getByText(/1 downloaded/)).toBeVisible();
   await second.page.getByRole("button", { name: "Pause sync" }).click();
+  await expect(second.page.getByText(/Background sync paused/)).toBeVisible();
 
   await second.page.goto(new URL(draftUrl).pathname);
   await second.page

@@ -41,6 +41,7 @@ const nextConfig: NextConfig = {
     },
   ],
   transpilePackages: [
+    "@theoria/ai-provider",
     "@theoria/authoring",
     "@theoria/mcf-browser",
     "@theoria/local-store",

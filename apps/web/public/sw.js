@@ -12,6 +12,8 @@ const PAGES = [
   "/library",
   "/studio",
   "/studio?tool=compiler",
+  "/studio/factory",
+  "/studio/batch-upload",
   "/offline",
   "/read/offline",
   "/studio/offline",
@@ -138,7 +140,8 @@ const storedPage = async ({ pathname, searchParams }) => {
   const page =
     pathname === "/studio" && searchParams.get("tool") === "compiler"
       ? compiler
-      : /^\/(read|studio|preview)\/./.test(pathname)
+      : !PAGES.includes(pathname) &&
+          /^\/(read|studio|preview)\/./.test(pathname)
         ? `/${pathname.split("/")[1]}/offline`
         : pathname;
   return PAGES.includes(page) ? cache.match(page) : undefined;
