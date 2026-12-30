@@ -233,3 +233,24 @@ test("a draft that changed in another tab is not overwritten", async () => {
   assert.equal(await store.drafts.putIfUnchanged(mine, theirs), false);
   assert.equal(await store.drafts.get(opened.id), undefined);
 });
+
+test("clearing leaves nothing of anyone behind", async () => {
+  const store = new IndexedDbLocalStore("clearing", new IDBFactory());
+  const device = (await store.sync.settings()).deviceId;
+  await store.sync.configure({ enabled: true, userId: "someone" });
+  await store.progress.put({
+    packageId: packageId("mine"),
+    revision: 1,
+  } as LearnerProgress);
+  await store.drafts.put({
+    id: "draft",
+    revision: 1,
+  } as unknown as PackageDraft);
+  await store.clear();
+  assert.deepEqual(await store.progress.list(), []);
+  assert.deepEqual(await store.drafts.list(), []);
+  const settings = await store.sync.settings();
+  assert.equal(settings.enabled, false);
+  assert.equal(settings.userId, undefined);
+  assert.notEqual(settings.deviceId, device);
+});

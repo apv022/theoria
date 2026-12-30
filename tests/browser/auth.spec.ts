@@ -273,3 +273,52 @@ test("invalid confirmation recovers through a non-enumerating manual resend", as
     },
   ]);
 });
+
+test("signing out can empty this browser", async ({ page }) => {
+  await signup(page);
+  await page.goto("/library");
+  await page
+    .getByLabel("Import course file")
+    .setInputFiles(`${process.cwd()}/fixtures/local/minimal-1.1.mcf.zip`);
+  await expect(page.getByText("was added to this browser")).toBeVisible();
+  await page.goto("/settings");
+  const leave = page.getByRole("button", {
+    name: "Sign out and empty this browser",
+  });
+  page.once("dialog", (dialog) => void dialog.dismiss());
+  await leave.click();
+  await expect(page.getByText("creator_one@example.test")).toBeVisible();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await leave.click();
+  await expect(page).toHaveURL(/3000\/$/);
+  await expect(
+    page
+      .getByRole("navigation", { name: "Account" })
+      .getByRole("link", { name: "Sign in" }),
+  ).toBeVisible();
+  await page.goto("/library");
+  await expect(page.getByText("Your shelf is ready.")).toBeVisible();
+});
+
+test("scripts of other sites and scripts in attributes don't run", async ({
+  page,
+}) => {
+  await page.goto("/library");
+  const ran = await page.evaluate(async () => {
+    const box = document.createElement("div");
+    box.innerHTML = '<img src="/nothing.png" onerror="window.attribute = 1">';
+    document.body.append(box);
+    const script = document.createElement("script");
+    script.src = "http://127.0.0.1:55431/script.js";
+    const blocked = await new Promise((resolve) => {
+      document.addEventListener("securitypolicyviolation", (event) => {
+        if (event.effectiveDirective === "script-src-elem") resolve(true);
+      });
+      script.onload = () => resolve(false);
+      document.body.append(script);
+    });
+    await new Promise((done) => setTimeout(done, 300));
+    return { blocked, attribute: "attribute" in window };
+  });
+  expect(ran).toEqual({ blocked: true, attribute: false });
+});

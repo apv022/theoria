@@ -740,6 +740,19 @@ export class IndexedDbLocalStore implements LocalStore {
     return true;
   }
 
+  /** Empties everything: courses, answers, drafts and what belongs to synchronization. */
+  async clear(): Promise<void> {
+    const names = [
+      ...["drafts", "packages", "library", "progress", "compilations"],
+      ...["syncSettings", "syncRecords", "syncOutbox", "syncConflicts"],
+    ];
+    const transaction = await this.transaction(names, "readwrite");
+    const done = transactionDone(transaction);
+    for (const name of names) transaction.objectStore(name).clear();
+    await done;
+    this.notifySync("state");
+  }
+
   private async resetAccount(): Promise<void> {
     const transaction = await this.transaction(
       ["syncSettings", "syncRecords", "syncOutbox", "syncConflicts"],
