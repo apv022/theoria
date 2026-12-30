@@ -41,15 +41,24 @@ Method: reading the code, unit and browser tests, pgTAP on a local Postgres, and
 | 21  | Assignment text is gone after leaving the lesson.                                                      | Kept only in the page.                        | `8fdb325`                                  |
 | 22  | Tight margins, small targets, boxes in boxes, wording for developers.                                  | Style.                                        | `8fdb325`, `62d9195`, `8c0115d`, `5fddbd6` |
 
+Found while testing MCF 1.2:
+
+| #   | What someone sees                                                                                                           | Cause                                                                                                   | Fix                                          |
+| --- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 23  | A page opened while the network is away says "Account unavailable" and doesn't synchronize when it is back, until a reload. | The account was asked for once.                                                                         | Asked again when the network is back.        |
+| 24  | After an update, a page opened seconds after the first one hangs (seen in headless Chromium under test).                    | The new worker was told to take over while the old one was busy. Chromium then waits for the next page. | Told two seconds later.                      |
+| 25  | Someone who shares a computer can't remove their data at sign-out.                                                          | Not there.                                                                                              | Settings: "Sign out and empty this browser". |
+
 New on the way: course search, bookmarks, study mode, own review with a rubric, backup file for learning data.
 
 ## Known and left
 
-- Everyone who uses the same browser sees its library, also after sign-out. This is a local-first app: use separate
-  browser profiles on a shared computer. An option to clear the browser at sign-out would be the next step.
-- `Content-Security-Policy` has no `script-src`. Next.js puts scripts in its pages, so this needs a nonce for each
-  request, which makes every page dynamic. Course content is cleaned before it is shown.
+- Everyone who uses the same browser sees its library, also after a plain sign-out. This is a local-first app: use separate
+  browser profiles on a shared computer, or empty the browser under Settings.
+- `Content-Security-Policy` refuses scripts of other sites, scripts in attributes and `eval`, but not scripts inside the page:
+  Next.js puts the data of a page there, and a nonce for each request would make every page dynamic and the stored ones
+  useless. Course content is cleaned before it is shown.
 - Remote pictures and links in a course reach other servers when a lesson is opened. The reader says so. MCF allows it.
-- Only MCF 1.1 opens. See [HANDOFF.md](HANDOFF.md) for 1.2.
+- MCF 1.0 doesn't open, and 1.2-rc.1 can't be published. See [HANDOFF.md](HANDOFF.md).
 - A real "disk full" could not be made in the test browser. The error was raised in the page instead.
 - Email, the real Supabase project, Safari, Firefox and real phones were not tested.

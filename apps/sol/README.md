@@ -3,7 +3,7 @@
 Theoria as an app in your own [Sol](https://github.com/apv022/sol): a library of courses in the Modular Curriculum
 Format, a reader with study mode, a studio to write courses, and sharing with the people you know in Sol. No account, no
 server of ours, no network needed. A Go program (this folder, on [mcf-go](https://github.com/apv022/mcf-go)) serves a page
-built from the website's own reader and studio.
+built from the website's own reader and studio. It reads MCF 1.1 and the release candidate 1.2-rc.1, figures included.
 
 ## Install, update, go back
 
@@ -71,6 +71,7 @@ node apps/sol/test/people.mjs    # three people, four devices
 node apps/sol/test/phone.mjs     # Android's screen, system bars, back button, files, as far as a desktop browser shows it
 SOLPUBLISH=/path/to/solpublish node apps/sol/test/update.mjs   # needs openssl; builds packages first
 COURSES=/folder node --import tsx apps/sol/test/rules.mjs      # page and program judge alike
+OLD_BUNDLE=/an/earlier/build COURSES=/folder node apps/sol/test/older.mjs   # its records in this build
 COURSES=/folder node apps/sol/test/walk.mjs                    # every lesson, two sizes, two themes
 node apps/sol/test/play.mjs course.mcf.zip                     # one to click around in, until Ctrl-C
 ```

@@ -7,6 +7,9 @@ For the owner. Nothing here was run against anything remote.
 - Push the branch: Vercel makes a preview, which anyone with its address can open. Check the library, a lesson, a question,
   study mode and Studio on your phone.
 - Read `supabase/migrations/20261228000000_unlisted_privacy_and_sync_order.sql`. Its first comment says what changes.
+- Import a course with figures (`fixtures/sources/interactive-showcase`, packed with `mcf-go pack`) and move some on your phone.
+- MCF 1.2 is a release candidate. This release opens it and writes it when an author chooses it; it can't be published. If you
+  don't want that yet, release the branch `feature/sol-app` instead.
 - CI must be green. Locally: `pnpm verify`, `pnpm test:browser`, `bash scripts/test-database.sh`.
 
 ## 2. Environment
@@ -23,13 +26,15 @@ which works too.
 3. Open it signed out, signed in, and with an unlisted course.
 4. Apply the migration (`supabase db push`, after `--dry-run` shows only this file). In the other order, unlisted courses
    say "not found" on the old site.
+   Nothing has to be migrated for MCF 1.2.
 5. Check: an unlisted course opens by its address signed out; it is missing from
    `/rest/v1/packages?visibility=eq.unlisted`; publishing, starring and sync work with an account.
 
 ## 4. Way back
 
 - **Site:** promote the previous deployment in Vercel. Tested with the live build: courses and progress open, open pages get
-  "An application update is ready". Bookmarks, reviews and assignment drafts are not shown by the old version.
+  "An application update is ready". Bookmarks, reviews and assignment drafts are not shown by the old version, and it
+  can't open courses in MCF 1.2; they stay stored.
 - **Database:** run `supabase/rollback/20261228000000_unlisted_privacy_and_sync_order.sql` in one transaction, then
   `supabase migration repair --status reverted 20261228000000`. Do this **before or together with** going back to the old
   site, or unlisted courses say "not found" there. It touches no rows; the test script checks that it leaves no difference.

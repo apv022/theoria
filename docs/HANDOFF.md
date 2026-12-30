@@ -2,9 +2,12 @@
 
 ## State
 
-Branch `audit/hosted`, on top of live `16cce08`. Not pushed, not deployed. What was found and fixed is in
-[AUDIT.md](AUDIT.md), what the owner does before a release in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
-The one new migration waits for the owner.
+Branch `feature/mcf-1.2`, on top of `feature/sol-app`, on top of `audit/hosted`, on top of live `16cce08`. Not pushed,
+not deployed. It reads and writes MCF 1.1 and the release candidate 1.2-rc.1 in the website, the Studio and the Sol app. What
+was found and fixed is in [AUDIT.md](AUDIT.md), what the owner does before a release in
+[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md). The one new migration waits for the owner; 1.2 adds none.
+
+Vendored: `mcf-npm` 1.2.0-rc.1 from commit `57a5360` (`npm pack`), and `mcf-go` `d30cea2` as a pseudo-version.
 
 ## Decisions
 
@@ -13,16 +16,15 @@ The one new migration waits for the owner.
 - A lesson change is a change of address inside the open page (`lib/lesson-address.ts`), without a server request.
 - The service worker is registered as `/sw.js?v=<build>`. One cache for each build. `/read/offline`, `/studio/offline`
   and `/preview/offline` are the empty pages that serve every id without a network (`components/addressed.tsx`).
-- A new worker takes over by itself when only one tab is open. Otherwise the page asks.
+- A new worker takes over by itself when only one tab is open, two seconds after it is installed. Asked while the page still
+  loads, Chromium puts the change off until the next page is opened, and that page hung in our tests. Otherwise the page asks.
 - A new course version is another record. Answers are only offered (`carryUnchanged`), never copied silently.
 
 ## The Sol app
 
-Branch `feature/sol-app`, on top of `audit/hosted` at `9beafe7`. Not pushed, not released. How it works and how to test it:
-[apps/sol/README.md](../apps/sol/README.md).
+How it works and how to test it: [apps/sol/README.md](../apps/sol/README.md). Not released.
 
-- Built and tested against Sol 0.3.42 and mcf-go `6cc9d49` (pseudo-version of the public branch `build/compiler`). When
-  mcf-go has a tag, use it.
+- Built and tested against Sol 0.3.42. When mcf-go has a tag, use it.
 - Tested in real Sols on one Linux machine: studying, restart and crash, sharing between people, a second device, install
   and `sol update --apps` with a test key through a stand-in for github.com, going back, bad packages.
 - Only simulated: Android (Chromium with a touch screen, Android's name and Sol's inset variables). linux/arm64 ran the study test under qemu, macOS
@@ -30,12 +32,9 @@ Branch `feature/sol-app`, on top of `audit/hosted` at `9beafe7`. Not pushed, not
 - Sol lets no Android phone run an app's program, so a phone opens the page of a computer. If Sol gains apps that come
   with it (like Notes) or an app is made as an APK with its own page, `internal/` can be used as it is.
 - The studio's checks run in the program: only files it doesn't have are sent, by hash (`/x/missing`, `/x/file`).
-- MCF 1.2 is refused with a message of its own (`MCF_VERSION_UNSUPPORTED`). To let it in: the options of `mcf.Parse` in
-  `internal/pack`, the types in `internal/learn` (figures and steps need no record; new question types need `Usable`),
-  `supportedVersions` in `shims/mcf-browser.ts`, a sandboxed frame for figures (Sol's page policy allows scripts and
-  frames from the app's own address only), then the steps below.
 
-Open: a real Pixel and a real Mac; the kit's own menus don't close with Android's back button (dialogs do); a screen reader
+Open: a real Pixel and a real Mac; the kit's own menus have no place in the history, so
+where Android's back button doesn't close a popover by itself it leaves the page (dialogs are handled); a screen reader
 run; courses are not kept on a phone for reading while the computer is away.
 
 ## The reader, for the Sol app
@@ -55,28 +54,27 @@ without React, Next.js, storage or network:
 
 `addressed.tsx`, `sw.js`, `next.config.ts` and `supabase/` matter only to the hosted app.
 
-## Where MCF 1.2 goes
+## MCF 1.2-rc.1
 
-Nothing of 1.2 is here yet. In this order:
-
-1. `vendor/mcf-npm-*.tgz` with a 1.2 parser. The version is named in `worker-core.ts`, `engine.ts` and `types.ts` of
-   `mcf-browser`, `reader/src/model.ts`, `package-model` (`McfVersion`), `authoring` (`newPackageFiles`),
-   `platform-client/src/supabase-adapter.ts`, `api/publishing/route.ts`, the Explore filter, and in a check in the
-   database (a migration). Keep 1.1 packages under the 1.1 rules.
-2. Figures and steps are blocks between text and questions: two more kinds in `ActivityPart` (`reader/src/content.ts`).
-   With the 1.2 model, build the parts from `blocks` and not from the markers in `content`. `ActivityView` in
-   `reader-experience.tsx` renders each part; put the figure and steps views there as own components. Start with title,
-   description and fallback, which every reader must show.
-3. Question types: `responseComplete`, `evaluateQuestion` and `earnedPoints` in `evaluation.ts`, `responseFits` in
-   `progress.ts`, `QuestionControl` in the reader. Expressions belong in one module next to `evaluation.ts` and need the
-   conformance cases of the specification.
-4. Studio: `newQuestion` and `generatedFiles` in `authoring`, `QuestionEditor` in `studio-draft-workspace.tsx`. Until the
-   forms know figures and steps, `generatedFiles` must keep them as written or the draft must stay source-only.
-5. `courseSearchIndex`: titles, descriptions and step text.
+- The candidate is accepted by its exact name, `1.2-rc.1`. When 1.2 is final: a new `mcf-npm` and `mcf-go`, `McfVersion` in
+  `package-model`, `mcf.Candidate` in `apps/sol/internal`, the constraint `package_versions_mcf` in the database, the Explore
+  filter, and the two places that refuse to publish it (`studio-publishing-panel.tsx`, `api/publishing/route.ts`).
+- **It can't be published.** The database accepts 1.0 and 1.1 only. The Studio and the server say so and point to "Export as MCF
+  1.1". Nothing in SQL was changed for it.
+- Figures and steps are parts of an activity (`reader/src/content.ts`), shown by `figures.tsx`, which loads
+  `figure-runtime.tsx` (the drawing code of `mcf-npm`) only when a lesson has one. Without it, and on paper, the reader shows the
+  author's fallback. Figures are data and a small expression language. No script of a course ever runs, so there is no frame.
+- `Values` of a figure are not kept, except as the answer to a `manipulative` question. Checks inside steps count for nothing.
+- `observation` and `code` are never judged here. The Go rules (`internal/learn`) and the TypeScript ones must agree:
+  `test/rules.mjs`.
+- In the Studio a new draft is 1.1. Its author chooses 1.2 in the figures panel. `authoring/src/blocks.ts` keeps fields the forms
+  don't know. "Export as MCF 1.1" lists what is lost first.
+- A course with the same id in 1.2: the website lists it as another version and offers "Bring them over", the Sol app offers an
+  update. Records of the build at `204e709` were opened by this one: `scripts/older-site.mjs`, `apps/sol/test/older.mjs`.
 
 ## Open work
 
 1. The owner's review and release.
-2. A choice to clear this browser's data at sign-out.
-3. `script-src` in the content security policy.
-4. Tests in Safari, Firefox and on real phones.
+2. Tests in Safari, Firefox and on real phones, for figures (touch, a screen reader) most of all.
+3. Publishing 1.2, once it is final.
+4. Scripts inside the page stay allowed in the content security policy (AUDIT.md says why).
