@@ -39,7 +39,12 @@ export function OfflineRegistration() {
           if (active) setUpdate(worker);
         };
         navigator.serviceWorker.addEventListener("message", answered);
-        worker.postMessage({ type: "TAKE_OVER_IF_ALONE" });
+        // Not while the page still loads its parts through the old worker: Chromium then puts the change off until the
+        // next page is opened, and that page can hang.
+        setTimeout(
+          () => worker.postMessage({ type: "TAKE_OVER_IF_ALONE" }),
+          2000,
+        );
       };
       // What this visit loaded before the worker was there, like the compiler, is kept as well.
       const keepLoaded = () => {
