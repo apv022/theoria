@@ -49,6 +49,28 @@ test("compiler output can be referenced by the library and opened in the reader"
     page.getByRole("heading", { name: "Package ready" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Add to library" }).click();
+  // Navigation tears down the document. Confirm the async library write first.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<number>((resolve, reject) => {
+            const request = indexedDB.open("theoria");
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const db = request.result;
+              const count = db
+                .transaction("library")
+                .objectStore("library")
+                .count();
+              count.onsuccess = () => resolve(count.result);
+              count.onerror = () => reject(count.error);
+              db.close();
+            };
+          }),
+      ),
+    )
+    .toBe(1);
   await page.goto("/library");
   await page.getByRole("link", { name: "Start learning" }).click();
   await expect(

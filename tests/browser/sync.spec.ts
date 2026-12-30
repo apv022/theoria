@@ -169,6 +169,8 @@ test("offline edits queue durably and resume after reconnect", async ({
   await expect(page.getByText(/Sync complete:/)).toBeVisible();
 
   await page.goto(draftUrl);
+  // Go offline after the claimed document has loaded for this account.
+  await expect(page.getByText("Owned by @sync_creator")).toBeVisible();
   await context.setOffline(true);
   await page.getByRole("button", { name: "metadata", exact: true }).click();
   await page.getByLabel("Title", { exact: true }).fill("Offline Draft Edit");

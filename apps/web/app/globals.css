@@ -5284,6 +5284,8 @@ progress::-moz-progress-bar {
   }
 
   .app-sidebar[data-open] {
+    /* The first link must be focusable as soon as the drawer opens. */
+    transition-property: transform;
     visibility: visible;
     transform: translateX(0);
   }
