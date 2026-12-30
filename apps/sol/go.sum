@@ -1,5 +1,5 @@
-github.com/apv022/mcf-go v0.0.0-20261230153954-d30cea22c570 h1:BqwW18I7ulaMBaqMDCX/yfnF5GXTMR2JWJEhqsClYjM=
-github.com/apv022/mcf-go v0.0.0-20261230153954-d30cea22c570/go.mod h1:9/DBmkiETDyHNeaDXuzDzaNi5KAFf7m89BK/4vCUJQk=
+github.com/apv022/mcf-go v0.0.0-20261230175407-8c3407bbae58 h1:AyTO+7FFKRc10Zbtl8zZcJL1vlHw3oiABGs7VDCgbso=
+github.com/apv022/mcf-go v0.0.0-20261230175407-8c3407bbae58/go.mod h1:9/DBmkiETDyHNeaDXuzDzaNi5KAFf7m89BK/4vCUJQk=
 github.com/apv022/sol v0.3.42 h1:TWkU8pVsOF2rNJpewqgt9YacqD8EpiOYk8a0uqAnhdg=
 github.com/apv022/sol v0.3.42/go.mod h1:FqtJYwHrcrFmYRrxgj3BtoFILOe4yLzWAbpiwlrFUwQ=
 github.com/yuin/goldmark v1.8.8 h1:3d904NfCeRD2QNSLf6VB0NRJlQTiYQZG5rBdaiaA5CI=

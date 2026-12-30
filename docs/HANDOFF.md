@@ -7,7 +7,7 @@ not deployed. It reads and writes MCF 1.1 and the release candidate 1.2-rc.1 in 
 was found and fixed is in [AUDIT.md](AUDIT.md), what the owner does before a release in
 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md). The one new migration waits for the owner; 1.2 adds none.
 
-Vendored: `mcf-npm` 1.2.0-rc.1 from commit `57a5360` (`npm pack`), and `mcf-go` `d30cea2` as a pseudo-version.
+Vendored: `mcf-npm` 1.2.0-rc.1 from commit `57a5360` (`npm pack`), and `mcf-go` `8c3407b` as a pseudo-version.
 
 ## Decisions
 
