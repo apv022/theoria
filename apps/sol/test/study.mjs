@@ -112,8 +112,19 @@ try {
           const [right, wrong] = answers(q);
           const check = box.getByRole("button", { name: /^(Check|Submit)/ });
           const verdict = box.locator(".question-verdict");
-          const free = ["essay", "open_response"].includes(q.type);
-          if (!free) {
+          // Nobody judges these here.
+          const free =
+            ["essay", "open_response", "observation", "code"].includes(
+              q.type,
+            ) || (q.evaluation ?? "automatic") !== "automatic";
+          if (q.type === "manipulative") {
+            await check.click();
+            await box.getByText("Change something in the figure").waitFor();
+          } else if (q.type === "observation") {
+            await give(page, box, q, wrong);
+            await check.click();
+            await box.getByText(/^Fill in at least/).waitFor();
+          } else if (!free) {
             await give(page, box, q, wrong);
             await check.click();
             await verdict.getByText(/Not quite|Partly/).waitFor();
