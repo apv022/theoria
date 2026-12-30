@@ -39,6 +39,7 @@ export function ExploreControls({
   const [offline, setOffline] = useState(false);
   const [pending, startTransition] = useTransition();
   const firstPage = useRef(true);
+  const editingQuery = useRef(false);
 
   useEffect(() => {
     const update = () => setOffline(!navigator.onLine);
@@ -51,7 +52,18 @@ export function ExploreControls({
     };
   }, []);
 
-  useEffect(() => setText(query.q ?? ""), [query.q]);
+  // An earlier response may arrive after the next search has been typed.
+  // Back and Forward still restore the query from the URL.
+  useEffect(() => {
+    const reset = () => {
+      editingQuery.current = false;
+    };
+    addEventListener("popstate", reset);
+    return () => removeEventListener("popstate", reset);
+  }, []);
+  useEffect(() => {
+    if (!editingQuery.current) setText(query.q ?? "");
+  }, [query.q]);
   useEffect(() => setLevel(query.level ?? ""), [query.level]);
   useEffect(() => setLanguage(query.language ?? ""), [query.language]);
 
@@ -60,7 +72,8 @@ export function ExploreControls({
       firstPage.current = false;
       return;
     }
-    document.querySelector<HTMLElement>("#repository-results")?.focus();
+    if (!editingQuery.current)
+      document.querySelector<HTMLElement>("#repository-results")?.focus();
   }, [parameters]);
 
   const update = (name: string, value: string) =>
@@ -70,6 +83,7 @@ export function ExploreControls({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    editingQuery.current = false;
     const next = new URLSearchParams(parameters);
     const submitted: readonly (readonly [string, string])[] = [
       ["q", text.trim()],
@@ -122,7 +136,10 @@ export function ExploreControls({
             value={text}
             maxLength={160}
             placeholder="Title, description, subject, keyword, or creator"
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              editingQuery.current = true;
+              setText(event.target.value);
+            }}
           />
         </label>
         <label className="field">

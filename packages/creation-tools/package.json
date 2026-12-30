@@ -1,0 +1,20 @@
+{
+  "name": "@theoria/creation-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsx --test test/*.test.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@theoria/ai-provider": "workspace:*",
+    "@theoria/mcf-browser": "workspace:*"
+  },
+  "devDependencies": {
+    "@theoria/authoring": "workspace:*",
+    "mcf-npm": "file:../../vendor/mcf-npm-1.1.0.tgz"
+  }
+}

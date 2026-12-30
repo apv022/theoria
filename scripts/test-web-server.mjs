@@ -151,7 +151,8 @@ const repositoryRow = (packageValue, version, profile, totalCount) => ({
 
 const repositoryValues = () =>
   [...packages.values()].flatMap((packageValue) => {
-    if (packageValue.deleted_at || packageValue.visibility !== "public") return [];
+    if (packageValue.deleted_at || packageValue.visibility !== "public")
+      return [];
     const version = packageVersions.get(packageValue.latest_version_id);
     const profile = profiles.get(packageValue.owner_id);
     return version && profile ? [{ packageValue, version, profile }] : [];
@@ -239,16 +240,22 @@ const server = createServer(async (request, response) => {
     return json(response, 200, Object.fromEntries(requestCounts));
   if (url.pathname === "/__test/repository-state") {
     const slug = url.searchParams.get("slug");
-    const value = [...packages.values()].find((candidate) => candidate.slug === slug);
+    const value = [...packages.values()].find(
+      (candidate) => candidate.slug === slug,
+    );
     const versions = value
-      ? [...packageVersions.values()].filter((candidate) => candidate.package_id === value.id)
+      ? [...packageVersions.values()].filter(
+          (candidate) => candidate.package_id === value.id,
+        )
       : [];
     const sourcePaths = versions.map((version) => version.source_storage_path);
     return json(response, value ? 200 : 404, {
       package: value ?? null,
       versions,
       stars: value
-        ? [...packageStars.values()].filter((star) => star.packageId === value.id)
+        ? [...packageStars.values()].filter(
+            (star) => star.packageId === value.id,
+          )
         : [],
       sourcePaths,
       sourceObjects: sourcePaths.filter((path) => sourceObjects.has(path)),

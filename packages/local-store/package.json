@@ -10,6 +10,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@theoria/ai-provider": "workspace:*",
     "@theoria/package-model": "workspace:*"
   },
   "devDependencies": {
