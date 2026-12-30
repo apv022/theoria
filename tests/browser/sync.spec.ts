@@ -95,7 +95,7 @@ async function draftStored(page: Page, text: string) {
     .poll(() =>
       page.evaluate(async () => {
         const database = await new Promise<IDBDatabase>((resolve, reject) => {
-          const request = indexedDB.open("theoria", 5);
+          const request = indexedDB.open("theoria");
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);
         });
