@@ -13,7 +13,7 @@ as "$bin/initdb" -D "$work/data" -U postgres -A trust >/dev/null
 as "$bin/pg_ctl" -D "$work/data" -w -l "$work/log" \
   -o "-c listen_addresses='' -c unix_socket_directories='$work'" start >/dev/null
 sql() { "$bin/psql" -X -q -h "$work" -U postgres -v ON_ERROR_STOP=1 "$@"; }
-sql -f "$root/supabase/tests/local/supabase-stand-in.sql"
+sql -f "$root/scripts/supabase-stand-in.sql"
 state() {
   "$bin/pg_dump" -h "$work" -U postgres --schema-only --no-privileges postgres | grep -v '^\\\(un\)\?restrict'
 }
