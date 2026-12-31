@@ -62,6 +62,7 @@ export function LibraryWorkspace() {
     {},
   );
 
+  const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
   // Packages whose file was read before, and the pictures made from them.
   const inspected = useRef(new Set<string>());
@@ -403,7 +404,30 @@ export function LibraryWorkspace() {
   };
 
   const words = search.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const last = entries
+    .filter(
+      (e) =>
+        progress[e.packageId] &&
+        !progress[e.packageId]?.completedAt &&
+        !corrupt[e.packageId],
+    )
+    .sort((a, b) =>
+      progress[b.packageId]!.updatedAt.localeCompare(
+        progress[a.packageId]!.updatedAt,
+      ),
+    )[0];
   const shown = entries.filter((entry) => {
+    const state = progress[entry.packageId];
+    if (
+      filter !== "All" &&
+      filter !==
+        (state?.completedAt
+          ? "Complete"
+          : state
+            ? "In progress"
+            : "Not started")
+    )
+      return false;
     const text =
       `${entry.title} ${entry.packageKind} v${entry.version}`.toLocaleLowerCase();
     return words.every((word) => text.includes(word));
@@ -456,26 +480,71 @@ export function LibraryWorkspace() {
         </div>
       ) : entries.length ? (
         <>
-          {entries.length > 3 ? (
-            <div className="library-search">
-              <label className="field">
-                <span>Search your library</span>
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </label>
-              <p role="status">
-                {words.length
-                  ? `${shown.length} of ${entries.length} courses`
-                  : `${entries.length} courses`}
-              </p>
+          {last && !search && filter === "All" ? (
+            <section className="resume-panel">
+              <div>
+                <p>Pick up where you left off</p>
+                <strong>{last.title}</strong>
+              </div>
+              <LinkButton href={`/read/${encodeURIComponent(last.packageId)}`}>
+                Resume →
+              </LinkButton>
+            </section>
+          ) : null}
+          {entries.length > 1 || search || filter !== "All" ? (
+            <div className="shelf-tools">
+              <div
+                className="shelf-filters"
+                role="group"
+                aria-label="Filter courses"
+              >
+                {["All", "In progress", "Not started", "Complete"].map(
+                  (label) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={filter === label}
+                      onClick={() => setFilter(label)}
+                    >
+                      {label}
+                    </button>
+                  ),
+                )}
+              </div>
+              <div className="library-search">
+                <label className="field">
+                  <span className="sr-only">Search your library</span>
+                  <input
+                    type="search"
+                    placeholder="Search your library"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </label>
+                <p role="status">
+                  {words.length || filter !== "All"
+                    ? `${shown.length} of ${entries.length} courses`
+                    : `${entries.length} courses`}
+                </p>
+              </div>
             </div>
           ) : null}
           {shown.length ? null : (
             <p className="library-message">
-              No course in your library has these words.
+              <span>
+                {filter === "All"
+                  ? "No course in your library has these words."
+                  : "No courses match these filters."}
+              </span>{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter("All");
+                  setSearch("");
+                }}
+              >
+                Show all
+              </button>
             </p>
           )}
           <div className="library-grid" hidden={!shown.length}>

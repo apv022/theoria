@@ -57,6 +57,7 @@ import {
   toggleBookmark,
   toReaderStructure,
 } from "@theoria/reader";
+import { LessonMap } from "./lesson-map";
 import { Button, Status } from "@theoria/ui";
 import Image from "next/image";
 import Link from "next/link";
@@ -1916,6 +1917,12 @@ export function ReaderCoursePresentation({
               <Status tone="positive">Lesson complete</Status>
             ) : null}
           </header>
+          <LessonMap
+            key={current.id}
+            lesson={current}
+            progress={progress}
+            jump={open}
+          />
           <LessonFigures key={current.id} lesson={current}>
             {current.activities.map((activity) => (
               <ActivityView

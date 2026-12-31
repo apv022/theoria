@@ -1,8 +1,9 @@
-import { StrictMode, useEffect, useState } from "react";
+import { lazy, Suspense, StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../vendor/ui-kit/ui.css";
 import "katex/dist/katex.min.css";
 import "./app.css";
+import "../../../web/app/study.css";
 import { get } from "./api";
 import { followSol, pairedPhone } from "./look";
 import { useLocation } from "./router";
@@ -11,12 +12,20 @@ import { follow, refresh, useApp } from "./state";
 import { Button, complain, Empty, Icon, PageHead } from "./parts/ui";
 import { CoursePage } from "./pages/course";
 import { Library } from "./pages/library";
-import { Read } from "./pages/read";
+
 import { Saved } from "./pages/saved";
 import { SearchPage } from "./pages/search";
 import { Settings } from "./pages/settings";
 import { Shared } from "./pages/shared";
-import { Studio, StudioDraft } from "./pages/studio";
+const Read = lazy(async () => ({
+  default: (await import("./pages/read")).Read,
+}));
+const Studio = lazy(async () => ({
+  default: (await import("./pages/studio")).Studio,
+}));
+const StudioDraft = lazy(async () => ({
+  default: (await import("./pages/studio")).StudioDraft,
+}));
 
 const places = [
   { href: "/", label: "Library", icon: "book" },
@@ -206,6 +215,14 @@ if (!pairedPhone) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Suspense
+      fallback={
+        <main className="page" role="status">
+          Opening…
+        </main>
+      }
+    >
+      <App />
+    </Suspense>
   </StrictMode>,
 );

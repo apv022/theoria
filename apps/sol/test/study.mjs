@@ -416,12 +416,16 @@ try {
       0,
       "open reviews",
     );
-    await page
-      .locator("textarea")
-      .filter({ hasText: "Add an example" })
-      .or(page.getByText("Add an example"))
-      .first()
-      .waitFor({ state: "attached" });
+    // A controlled textarea's current value can differ from its initial text node.
+    await until(
+      () =>
+        area
+          .getByLabel("Note to yourself")
+          .evaluateAll((notes) =>
+            notes.some((note) => note.value === "Add an example"),
+          ),
+      "the assignment review from Sol did not reach the reader",
+    );
   });
 
   await step("export is the same file, and imports again", async () => {

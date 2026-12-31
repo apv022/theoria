@@ -82,7 +82,7 @@ export function Library() {
   const last = [...state.library]
     .filter((course) => course.studied && course.percent < 100)
     .sort((a, b) => b.studied! - a.studied!)[0];
-  const tools = state.library.length > 6;
+  const tools = state.library.length > 1;
   const shared = state.library.find((course) => course.key === sharing);
 
   return (
@@ -214,7 +214,7 @@ function Continue({ course }: { readonly course: Course }) {
     <section className="continue ui-card" aria-labelledby="continue-title">
       <Cover course={course} />
       <div className="continue-text">
-        <p className="eyebrow">Go on where you left off</p>
+        <p className="eyebrow">Pick up where you left off</p>
         <h2 id="continue-title">{course.lesson_title ?? course.title}</h2>
         <p className="ui-muted">
           {course.title}

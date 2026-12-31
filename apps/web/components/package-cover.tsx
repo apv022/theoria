@@ -2,21 +2,13 @@
 
 import { useEffect, useState } from "react";
 
+import { mark } from "../lib/course-mark";
+
 const paletteFor = (value: string): number => {
   let hash = 0;
   for (const character of value)
     hash = (hash * 31 + character.charCodeAt(0)) | 0;
   return Math.abs(hash) % 6;
-};
-
-const initialsFor = (title: string): string => {
-  const words = title.trim().split(/\s+/).filter(Boolean);
-  return (
-    (words.length > 1
-      ? `${words[0]?.[0]}${words[1]?.[0]}`
-      : words[0]?.slice(0, 2)
-    )?.toUpperCase() || "LP"
-  );
 };
 
 export function PackageCover({
@@ -48,7 +40,7 @@ export function PackageCover({
         <img src={src} alt="" onError={() => setFailed(true)} />
       ) : (
         <div className="package-cover-fallback">
-          <span>{initialsFor(title)}</span>
+          <span>{mark(title)}</span>
           <small>{kind?.replaceAll("_", " ") || "Learning package"}</small>
         </div>
       )}

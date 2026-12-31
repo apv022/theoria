@@ -269,7 +269,30 @@ export function FigureView({
       id={figureAnchor(place.lesson, id)}
       tabIndex={-1}
       onClick={follow}
+      onKeyDown={(event) => {
+        if (event.key === "Escape")
+          event.currentTarget.classList.remove("wide-figure");
+      }}
     >
+      <button
+        className="expand-figure"
+        type="button"
+        onClick={(event) => {
+          const box = event.currentTarget.parentElement;
+          if (!box) return;
+          if (box.classList.contains("wide-figure"))
+            box.classList.remove("wide-figure");
+          else if (document.fullscreenElement === box)
+            void document.exitFullscreen();
+          else if (box.requestFullscreen)
+            void box
+              .requestFullscreen()
+              .catch(() => box.classList.toggle("wide-figure"));
+          else box.classList.toggle("wide-figure");
+        }}
+      >
+        Toggle full view
+      </button>
       <Loading otherwise={<StaticFigure figure={figure} {...place} />}>
         <MountedFigure figure={figure} tools={tools} onHandle={keep} />
       </Loading>

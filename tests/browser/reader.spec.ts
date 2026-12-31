@@ -584,3 +584,25 @@ test("restarting a course in another tab isn't undone by the open reader", async
   await page.evaluate(() => dispatchEvent(new Event("focus")));
   await expect(place(page, "vector").getByLabel("Velocity")).not.toBeChecked();
 });
+
+test("lesson map moves keyboard focus and filters keep saved work", async ({
+  page,
+}) => {
+  await open(page);
+  const map = page.locator(".lesson-map");
+  const summary = map.locator("summary");
+  await summary.press("Enter");
+  const exam = map.getByRole("button", { name: /Exam/ });
+  await exam.press("Escape");
+  await expect(summary).toBeFocused();
+  await summary.press("Enter");
+  await exam.press("Enter");
+  await expect(page.locator('[id="place-one:exam"]')).toBeFocused();
+  await add(page, "2.0.0");
+  const filters = page.getByRole("group", { name: "Filter courses" });
+  await filters.getByRole("button", { name: "In progress" }).click();
+  await expect(page.locator(".library-card")).toHaveCount(1);
+  await expect(page.locator(".library-card")).toContainText("v1.0.0");
+  await filters.getByRole("button", { name: "Not started" }).click();
+  await expect(page.locator(".library-card")).toContainText("v2.0.0");
+});

@@ -96,8 +96,12 @@ export default defineConfig({
   root: here,
   plugins: [withoutHosting(), onlyWoff2(), react(), licences()],
   resolve: {
-    dedupe: ["react", "react-dom"],
+    dedupe: ["preact"],
     alias: [
+      { find: /^react-dom\/client$/, replacement: "preact/compat/client" },
+      { find: /^react-dom$/, replacement: "preact/compat" },
+      { find: /^react\/jsx-runtime$/, replacement: "preact/jsx-runtime" },
+      { find: /^react$/, replacement: "preact/compat" },
       { find: "next/link", replacement: resolve(shims, "next-link.tsx") },
       { find: "next/image", replacement: resolve(shims, "next-image.tsx") },
       {

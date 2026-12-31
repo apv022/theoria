@@ -16,8 +16,7 @@
     "fflate": "0.8.3",
     "katex": "0.16.22",
     "mcf-npm": "file:../../../vendor/mcf-npm-1.2.0-rc.1.tgz",
-    "react": "19.1.1",
-    "react-dom": "19.1.1"
+    "preact": "10.27.3"
   },
   "devDependencies": {
     "@theoria/local-store": "workspace:*",

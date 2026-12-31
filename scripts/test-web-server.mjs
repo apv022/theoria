@@ -1442,11 +1442,15 @@ const server = createServer(async (request, response) => {
 
 server.listen(55431, "127.0.0.1");
 
-const child = spawn("corepack", ["pnpm", "--filter", "@theoria/web", "start"], {
-  cwd: process.cwd(),
-  env: process.env,
-  stdio: "inherit",
-});
+const child = spawn(
+  "corepack",
+  ["pnpm", "--filter", "@theoria/web", "start", "-H", "127.0.0.1"],
+  {
+    cwd: process.cwd(),
+    env: process.env,
+    stdio: "inherit",
+  },
+);
 
 const close = (signal) => {
   child.kill(signal);
