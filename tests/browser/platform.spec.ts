@@ -60,7 +60,7 @@ test("theme selection persists across reloads", async ({ page }) => {
     .poll(() =>
       page.evaluate(() => getComputedStyle(document.body).backgroundColor),
     )
-    .toBe("rgb(16, 20, 17)");
+    .toBe("rgb(19, 24, 23)");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(theme).toHaveAttribute("aria-label", /switch to light mode/);

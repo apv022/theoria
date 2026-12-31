@@ -28,7 +28,7 @@ test("Creation Studio shell controls retain contrast and full source paths remai
     };
   });
   expect(colors).toEqual({
-    background: "rgb(17, 23, 19)",
+    background: "rgb(16, 47, 42)",
     foreground: "rgb(241, 245, 240)",
     link: "rgb(241, 245, 240)",
   });
