@@ -237,7 +237,8 @@ export interface PublishingRequest {
   readonly description: string;
   readonly visibility: PackageVisibility;
   readonly version: string;
-  readonly mcfVersion: McfVersion;
+  /** The repository takes stable versions only: a candidate can still change. */
+  readonly mcfVersion: "1.1";
   readonly packageKind: PackageKind;
   readonly sourceChecksum: string;
   readonly manifestSummary: PackageManifest & Readonly<Record<string, unknown>>;

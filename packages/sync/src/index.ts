@@ -7,12 +7,13 @@ import type {
   StoredValue,
   SyncCategory,
 } from "@theoria/local-store";
-import type {
-  CompilationRecord,
-  ImportedPackage,
-  LearnerProgress,
-  LibraryEntry,
-  PackageDraft,
+import {
+  mergeProgress,
+  type CompilationRecord,
+  type ImportedPackage,
+  type LearnerProgress,
+  type LibraryEntry,
+  type PackageDraft,
 } from "@theoria/package-model";
 import type {
   RemoteSyncCounts,
@@ -24,6 +25,8 @@ import type {
 
 export const SYNC_ARTIFACT_LIMIT = 25 * 1024 * 1024;
 export const SYNC_IDLE_INTERVAL = 60_000;
+/** After this many failures an operation waits until someone asks for it again. */
+const ATTEMPT_LIMIT = 5;
 
 export const syncRetryDelay = (
   failureCount: number,
@@ -63,6 +66,8 @@ export interface SyncRunResult {
   readonly downloaded: number;
   readonly conflicts: number;
   readonly failed: number;
+  /** Drafts of another device that hold files over the size limit, so they can't be opened here. */
+  readonly skipped: number;
   readonly cursor: number;
 }
 
@@ -81,6 +86,16 @@ type SyncRunOptions = {
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: SyncProgress) => void;
   readonly startCursor?: number;
+  /** Try again what failed too often to be tried in the background. */
+  readonly retryFailed?: boolean;
+};
+
+type Reconciled = {
+  readonly downloaded: number;
+  readonly conflicts: number;
+  readonly skipped?: number;
+  /** The local copy changed while the cloud copy was downloading: look at it again. */
+  readonly again?: true;
 };
 
 const activeRuns = new WeakMap<SyncClient, Promise<SyncRunResult>>();
@@ -186,6 +201,19 @@ async function encodeValue(
   };
 }
 
+const hasUnavailableFile = (input: unknown): boolean =>
+  input !== null &&
+  typeof input === "object" &&
+  ("$theoriaBlob" in input
+    ? !(input as BinaryMarker).$theoriaBlob.available
+    : Object.values(input).some(hasUnavailableFile));
+
+/** What `decodeValue` puts in the place of a file it couldn't get. */
+const hasEmptyFile = (value: StoredValue | undefined): boolean =>
+  Object.values(value ?? {}).some(
+    (item) => item instanceof Blob && item.size === 0,
+  );
+
 async function decodeValue(
   payload: Readonly<Record<string, unknown>>,
   remote: SyncClient,
@@ -212,103 +240,6 @@ async function decodeValue(
     return input;
   };
   return (await visit(payload)) as StoredValue;
-}
-
-const unionBooleans = (
-  left: Readonly<Record<string, boolean>>,
-  right: Readonly<Record<string, boolean>>,
-): Readonly<Record<string, boolean>> => {
-  const result = { ...left };
-  for (const [key, value] of Object.entries(right))
-    result[key] = Boolean(result[key] || value);
-  return result;
-};
-
-export function mergeProgress(
-  local: LearnerProgress,
-  remote: LearnerProgress,
-): LearnerProgress {
-  const localGeneration = local.resetGeneration ?? 0;
-  const remoteGeneration = remote.resetGeneration ?? 0;
-  if (localGeneration !== remoteGeneration)
-    return localGeneration > remoteGeneration ? local : remote;
-
-  const newer =
-    local.updatedAt.localeCompare(remote.updatedAt) >= 0 ? local : remote;
-  const questions = { ...local.questions };
-  for (const [id, incoming] of Object.entries(remote.questions)) {
-    const current = questions[id];
-    if (!current) questions[id] = incoming;
-    else {
-      const newest =
-        current.updatedAt.localeCompare(incoming.updatedAt) >= 0
-          ? current
-          : incoming;
-      questions[id] = {
-        ...newest,
-        complete: current.complete || incoming.complete,
-        correct:
-          current.correct === true || incoming.correct === true
-            ? true
-            : newest.correct,
-        attempted: current.attempted || incoming.attempted,
-        checked: current.checked || incoming.checked,
-        earned: Math.max(current.earned ?? 0, incoming.earned ?? 0),
-        attempts: Math.max(current.attempts, incoming.attempts),
-      };
-    }
-  }
-  const assessments = { ...local.assessments };
-  for (const [id, incoming] of Object.entries(remote.assessments)) {
-    const current = assessments[id];
-    if (!current) assessments[id] = incoming;
-    else
-      assessments[id] = {
-        ...(current.submittedAt.localeCompare(incoming.submittedAt) >= 0
-          ? current
-          : incoming),
-        submitted: current.submitted || incoming.submitted,
-        score: Math.max(current.score, incoming.score),
-        possible: Math.max(current.possible, incoming.possible),
-        passed:
-          current.passed === true || incoming.passed === true
-            ? true
-            : (current.passed ?? incoming.passed),
-        pendingManual: current.pendingManual || incoming.pendingManual,
-        attempts: Math.max(current.attempts, incoming.attempts),
-      };
-  }
-  const completedAt =
-    local.completedAt && remote.completedAt
-      ? local.completedAt > remote.completedAt
-        ? local.completedAt
-        : remote.completedAt
-      : (local.completedAt ?? remote.completedAt);
-  return {
-    ...newer,
-    revision: Math.max(local.revision, remote.revision) + 1,
-    resetGeneration: localGeneration,
-    questions,
-    assessments,
-    activities: unionBooleans(local.activities, remote.activities),
-    lessons: unionBooleans(local.lessons, remote.lessons),
-    viewedActivities: unionBooleans(
-      local.viewedActivities,
-      remote.viewedActivities,
-    ),
-    manualCompletions: unionBooleans(
-      local.manualCompletions,
-      remote.manualCompletions,
-    ),
-    ...(completedAt ? { completedAt } : {}),
-    startedAt:
-      local.startedAt < remote.startedAt ? local.startedAt : remote.startedAt,
-    lastOpenedAt:
-      local.lastOpenedAt > remote.lastOpenedAt
-        ? local.lastOpenedAt
-        : remote.lastOpenedAt,
-    updatedAt: new Date().toISOString(),
-  };
 }
 
 export class TheoriaSyncEngine {
@@ -338,7 +269,12 @@ export class TheoriaSyncEngine {
       readonly onProgress?: (progress: SyncProgress) => void;
     } = {},
   ): Promise<SyncRunResult | undefined> {
-    const settings = await this.local.settings();
+    let settings = await this.local.settings();
+    if (settings.userId && settings.userId !== userId) {
+      // Revisions, queued work and conflicts of one account mean nothing in another one.
+      await this.local.resetAccount();
+      settings = await this.local.settings();
+    }
     if (choice === "local-only") {
       await this.local.configure({
         enabled: false,
@@ -356,7 +292,11 @@ export class TheoriaSyncEngine {
       lastCursor: 0,
     });
     if (choice !== "download") await this.enqueueOwnedLocal(userId);
-    return this.syncNow({ ...options, startCursor: 0 });
+    return this.syncNow(userId, {
+      ...options,
+      startCursor: 0,
+      retryFailed: true,
+    });
   }
 
   async disable(): Promise<void> {
@@ -394,10 +334,14 @@ export class TheoriaSyncEngine {
     }
   }
 
-  async syncNow(options: SyncRunOptions = {}): Promise<SyncRunResult> {
+  /** `userId` is the signed-in account. Nothing moves when this device belongs to another one. */
+  async syncNow(
+    userId: string,
+    options: SyncRunOptions = {},
+  ): Promise<SyncRunResult> {
     const existing = activeRuns.get(this.remote);
     if (existing) return existing;
-    const running = this.performSync(options);
+    const running = this.performSync(userId, options);
     activeRuns.set(this.remote, running);
     try {
       return await running;
@@ -408,10 +352,15 @@ export class TheoriaSyncEngine {
     }
   }
 
-  private async performSync(options: SyncRunOptions): Promise<SyncRunResult> {
+  private async performSync(
+    userId: string,
+    options: SyncRunOptions,
+  ): Promise<SyncRunResult> {
     const settings = await this.local.settings();
     if (!settings.enabled || !settings.userId)
       throw new Error("Synchronization is not enabled on this device.");
+    if (settings.userId !== userId)
+      throw new Error("This device synchronizes with another account.");
     if (
       typeof window !== "undefined" &&
       typeof navigator !== "undefined" &&
@@ -430,24 +379,42 @@ export class TheoriaSyncEngine {
     let cursor = options.startCursor ?? settings.lastCursor;
     let downloaded = 0;
     let conflicts = 0;
+    let skipped = 0;
+    let failed = 0;
+    // The next run starts at the first record that couldn't be fetched.
+    let resumeAt: number | undefined;
     let hasMore = true;
     while (hasMore) {
       const page = await this.remote.list(cursor, 100);
       for (const record of page.records) {
         abortIfNeeded(options.signal);
-        const result = await this.reconcile(record, options.signal);
-        downloaded += result.downloaded;
-        conflicts += result.conflicts;
+        try {
+          let result: Reconciled;
+          let tries = 0;
+          do result = await this.reconcile(record, options.signal);
+          while (result.again && ++tries < 5);
+          if (result.again) throw new Error("The record is being edited.");
+          downloaded += result.downloaded;
+          conflicts += result.conflicts;
+          skipped += result.skipped ?? 0;
+        } catch (reason) {
+          if (reason instanceof DOMException && reason.name === "AbortError")
+            throw reason;
+          failed += 1;
+          resumeAt ??= record.cursor - 1;
+        }
       }
       cursor = page.nextCursor;
       hasMore = page.hasMore;
     }
+    cursor = resumeAt ?? cursor;
 
-    const operations = (await this.local.outbox()).filter(
-      (operation) => operation.attempts < 5,
+    const outbox = await this.local.outbox();
+    const operations = outbox.filter(
+      (operation) => options.retryFailed || operation.attempts < ATTEMPT_LIMIT,
     );
+    failed += outbox.length - operations.length;
     let uploaded = 0;
-    let failed = 0;
     for (const [index, operation] of operations.entries()) {
       abortIfNeeded(options.signal);
       options.onProgress?.({
@@ -484,7 +451,7 @@ export class TheoriaSyncEngine {
         ? "Synchronization completed with retryable failures"
         : "Synchronization complete",
     });
-    return { uploaded, downloaded, conflicts, failed, cursor };
+    return { uploaded, downloaded, conflicts, failed, skipped, cursor };
   }
 
   private async push(
@@ -505,6 +472,21 @@ export class TheoriaSyncEngine {
     );
     if (!state) {
       await this.local.complete(operation.id);
+      return;
+    }
+    if (
+      operation.operation === "put" &&
+      state.artifactStatus !== "available" &&
+      hasEmptyFile(value)
+    ) {
+      // This device only has the description. The device with the file keeps the cloud record.
+      await this.local.markSynced(
+        operation.category,
+        operation.stableId,
+        state.remoteRevision,
+        operation.localRevision,
+        state.artifactStatus,
+      );
       return;
     }
     const encoded =
@@ -544,6 +526,7 @@ export class TheoriaSyncEngine {
       operation.category,
       operation.stableId,
       result.revision,
+      operation.localRevision,
       encoded.artifactStatus,
     );
   }
@@ -551,7 +534,7 @@ export class TheoriaSyncEngine {
   private async reconcile(
     remoteRecord: RemoteSyncRecord,
     signal?: AbortSignal,
-  ): Promise<{ downloaded: number; conflicts: number }> {
+  ): Promise<Reconciled> {
     const state = await this.local.record(
       remoteRecord.category,
       remoteRecord.stableId,
@@ -562,11 +545,53 @@ export class TheoriaSyncEngine {
     );
     if (state?.remoteRevision === remoteRecord.revision)
       return { downloaded: 0, conflicts: 0 };
+    // Only applied while the local copy is still the one that was looked at here.
+    const unchanged = { expectedLocalRevision: state?.localRevision ?? 0 };
+    const advance = async (): Promise<Reconciled> => {
+      await this.local.setRemoteRevision(
+        remoteRecord.category,
+        remoteRecord.stableId,
+        remoteRecord.revision,
+      );
+      return { downloaded: 0, conflicts: 0 };
+    };
+    // A deletion or restart that is on its way to the cloud stands. New work on a deleted draft wins.
+    if (
+      !localValue &&
+      state?.dirty &&
+      remoteRecord.category !== "draft" &&
+      (await this.local.outbox()).some((item) => item.id === state.id)
+    )
+      return advance();
     if (!localValue || !state?.dirty) {
+      if (
+        !remoteRecord.deleted &&
+        remoteRecord.artifactStatus !== "available" &&
+        hasUnavailableFile(remoteRecord.payload)
+      ) {
+        // Without the files there is nothing to edit, and saving it would send empty files back.
+        if (remoteRecord.category === "draft")
+          return { downloaded: 0, conflicts: 0, skipped: 1 };
+        // The complete copy is here: don't replace it by one without its file.
+        if (
+          localValue &&
+          state &&
+          remoteRecord.sourceChecksum === sourceChecksum(localValue)
+        ) {
+          await this.local.markSynced(
+            remoteRecord.category,
+            remoteRecord.stableId,
+            remoteRecord.revision,
+            state.localRevision,
+            state.artifactStatus,
+          );
+          return { downloaded: 0, conflicts: 0 };
+        }
+      }
       const decoded = remoteRecord.deleted
         ? undefined
         : await decodeValue(remoteRecord.payload, this.remote, signal);
-      await this.local.applyRemote(
+      const applied = await this.local.applyRemote(
         remoteRecord.category,
         remoteRecord.stableId,
         decoded,
@@ -578,65 +603,52 @@ export class TheoriaSyncEngine {
           updatedAt: remoteRecord.updatedAt,
           deviceId: remoteRecord.deviceId,
         },
+        unchanged,
       );
-      return { downloaded: 1, conflicts: 0 };
+      return applied
+        ? { downloaded: 1, conflicts: 0 }
+        : { downloaded: 0, conflicts: 0, again: true };
     }
     // A pull can observe an older revision written by this device while a
     // newer local edit is already queued. Advance the base revision without
     // clearing that edit so the pending push cannot become a false conflict.
-    if (remoteRecord.deviceId === state.deviceId) {
-      await this.local.setRemoteRevision(
-        remoteRecord.category,
-        remoteRecord.stableId,
-        remoteRecord.revision,
-      );
-      return { downloaded: 0, conflicts: 0 };
-    }
+    if (remoteRecord.deviceId === state.deviceId) return advance();
     if (remoteRecord.deleted) {
       if (
-        remoteRecord.category === "progress" &&
-        remoteRecord.resetGeneration >= state.resetGeneration
-      ) {
-        await this.local.applyRemote(
-          remoteRecord.category,
-          remoteRecord.stableId,
-          undefined,
-          {
-            remoteRevision: remoteRecord.revision,
-            resetGeneration: remoteRecord.resetGeneration,
-            deleted: true,
-            artifactStatus: remoteRecord.artifactStatus,
-            updatedAt: remoteRecord.updatedAt,
-            deviceId: remoteRecord.deviceId,
-          },
-        );
-        return { downloaded: 1, conflicts: 0 };
-      }
-      if (
-        remoteRecord.category === "library" &&
-        remoteRecord.updatedAt >= state.updatedAt
-      ) {
-        await this.local.applyRemote(
-          remoteRecord.category,
-          remoteRecord.stableId,
-          undefined,
-          {
-            remoteRevision: remoteRecord.revision,
-            resetGeneration: remoteRecord.resetGeneration,
-            deleted: true,
-            artifactStatus: remoteRecord.artifactStatus,
-            updatedAt: remoteRecord.updatedAt,
-            deviceId: remoteRecord.deviceId,
-          },
-        );
-        return { downloaded: 1, conflicts: 0 };
-      }
-      await this.local.setRemoteRevision(
+        !(
+          remoteRecord.category === "progress" &&
+          remoteRecord.resetGeneration >= state.resetGeneration
+        ) &&
+        !(
+          remoteRecord.category === "library" &&
+          remoteRecord.updatedAt >= state.updatedAt
+        )
+      )
+        return advance();
+      const applied = await this.local.applyRemote(
         remoteRecord.category,
         remoteRecord.stableId,
-        remoteRecord.revision,
+        undefined,
+        {
+          remoteRevision: remoteRecord.revision,
+          resetGeneration: remoteRecord.resetGeneration,
+          deleted: true,
+          artifactStatus: remoteRecord.artifactStatus,
+          updatedAt: remoteRecord.updatedAt,
+          deviceId: remoteRecord.deviceId,
+        },
+        unchanged,
       );
-      return { downloaded: 0, conflicts: 0 };
+      return applied
+        ? { downloaded: 1, conflicts: 0 }
+        : { downloaded: 0, conflicts: 0, again: true };
+    }
+    if (
+      remoteRecord.category === "draft" &&
+      hasUnavailableFile(remoteRecord.payload)
+    ) {
+      await advance();
+      return { downloaded: 0, conflicts: 0, skipped: 1 };
     }
 
     const remoteValue = await decodeValue(
@@ -645,23 +657,37 @@ export class TheoriaSyncEngine {
       signal,
     );
     if (remoteRecord.category === "progress") {
+      // The sync records know which copy was restarted; the values themselves may not.
       const merged = mergeProgress(
-        localValue as LearnerProgress,
-        remoteValue as LearnerProgress,
+        {
+          ...(localValue as LearnerProgress),
+          resetGeneration: state.resetGeneration,
+        },
+        {
+          ...(remoteValue as LearnerProgress),
+          resetGeneration: remoteRecord.resetGeneration,
+        },
       );
-      await this.local.applyRemote("progress", remoteRecord.stableId, merged, {
-        remoteRevision: remoteRecord.revision,
-        resetGeneration: Math.max(
-          state.resetGeneration,
-          remoteRecord.resetGeneration,
-        ),
-        deleted: false,
-        artifactStatus: remoteRecord.artifactStatus,
-        updatedAt: merged.updatedAt,
-        deviceId: state.deviceId,
-      });
-      await this.local.markDirty("progress", remoteRecord.stableId);
-      return { downloaded: 1, conflicts: 0 };
+      const applied = await this.local.applyRemote(
+        "progress",
+        remoteRecord.stableId,
+        merged,
+        {
+          remoteRevision: remoteRecord.revision,
+          resetGeneration: Math.max(
+            state.resetGeneration,
+            remoteRecord.resetGeneration,
+          ),
+          deleted: false,
+          artifactStatus: remoteRecord.artifactStatus,
+          updatedAt: merged.updatedAt,
+          deviceId: state.deviceId,
+        },
+        { ...unchanged, queue: true },
+      );
+      return applied
+        ? { downloaded: 1, conflicts: 0 }
+        : { downloaded: 0, conflicts: 0, again: true };
     }
     if (remoteRecord.category === "library") {
       const localEntry = localValue as LibraryEntry;
@@ -676,16 +702,23 @@ export class TheoriaSyncEngine {
           : remoteEntry),
         ...(lastOpenedAt ? { lastOpenedAt } : {}),
       } satisfies LibraryEntry;
-      await this.local.applyRemote("library", remoteRecord.stableId, merged, {
-        remoteRevision: remoteRecord.revision,
-        resetGeneration: 0,
-        deleted: false,
-        artifactStatus: remoteRecord.artifactStatus,
-        updatedAt: new Date().toISOString(),
-        deviceId: state.deviceId,
-      });
-      await this.local.markDirty("library", remoteRecord.stableId);
-      return { downloaded: 1, conflicts: 0 };
+      const applied = await this.local.applyRemote(
+        "library",
+        remoteRecord.stableId,
+        merged,
+        {
+          remoteRevision: remoteRecord.revision,
+          resetGeneration: 0,
+          deleted: false,
+          artifactStatus: remoteRecord.artifactStatus,
+          updatedAt: new Date().toISOString(),
+          deviceId: state.deviceId,
+        },
+        { ...unchanged, queue: true },
+      );
+      return applied
+        ? { downloaded: 1, conflicts: 0 }
+        : { downloaded: 0, conflicts: 0, again: true };
     }
     if (
       (remoteRecord.category === "compilation" ||
@@ -697,7 +730,8 @@ export class TheoriaSyncEngine {
         remoteRecord.category,
         remoteRecord.stableId,
         remoteRecord.revision,
-        remoteRecord.artifactStatus,
+        state.localRevision,
+        state.artifactStatus,
       );
       return { downloaded: 0, conflicts: 0 };
     }
@@ -782,6 +816,9 @@ export class TheoriaSyncEngine {
     return (value as CompilationRecord).id;
   }
 }
+
+export * from "./backup";
+export { mergeProgress };
 
 export const syncStatusLabel = (
   record: LocalSyncRecord | undefined,

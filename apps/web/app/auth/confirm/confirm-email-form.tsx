@@ -15,6 +15,7 @@ export function ConfirmEmailForm({
   const [destination, formAction, pending] = useActionState(confirmEmail, null);
 
   useEffect(() => {
+    // A full load, so that every part of the app sees the new session.
     if (destination) window.location.assign(destination);
   }, [destination]);
 

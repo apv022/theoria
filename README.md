@@ -1,8 +1,49 @@
 # Theoria
 
-Theoria is a repository-first, local-first home for portable MCF learning packages. This repository
-contains the application foundation, a real browser compiler, a complete local-first learner
-runtime, Creation Studio for MCF 1.1, and optional Supabase accounts.
+Theoria opens portable MCF courses on the web and [inside Sol](apps/sol/README.md).
+You can study without signing in. The website keeps your work in this browser.
+Sol keeps it in your own Sol, alongside the courses you import.
+
+![Course library on the web](docs/screenshots/library.png)
+
+## Start studying
+
+1. Open **Learn** on the website or **Library** in Sol. Choose **Import course file**
+   or **Add a course** and select one or more `.mcf.zip` files.
+2. Open a course. **In this lesson** shows the sections and completion count.
+   Choose one with Enter to move keyboard focus there. Escape closes the list.
+   **Next unfinished** jumps to the first incomplete section of this lesson.
+3. Check answers as you go. **Study mode** clears the navigation around the page.
+   Exit study mode to bring it back. Use the library to resume a course.
+4. On the web, let the first visit finish online before going offline. Keep the same browser
+   profile and site address. In Sol, phones need a connection to the computer running the app.
+
+![Theoria in Sol](docs/screenshots/sol.png)
+
+[Lesson view](docs/screenshots/lesson.png) · [Phone exercise in dark mode](docs/screenshots/phone.png)
+
+### Take your work with you
+
+In the web library, use **Package actions → Export source** for each course, then
+**Back up learning data** for progress, answers and bookmarks. Keep this private file safe.
+In another browser, import the same courses and choose **Restore a backup**. Restoring merges
+records. Save a fresh backup before restoring. Sol has a separate backup ZIP in Settings.
+The course archives work in either client. The two backup formats are specific to their hosts.
+
+MCF 1.1 is the stable format. Interactive courses marked **1.2-rc.1** can be tried locally.
+Use **Toggle full view** to expand a figure. Publication of these editions stays disabled.
+
+![Interactive calculus example from the release candidate](docs/screenshots/calculus.png)
+
+## Deployment and development
+
+The web project root is `apps/web` for the included `vercel.json`. Keep the existing project,
+domain and environment variables. The home page and library are prerendered. The browser
+fetches public listings and runs the course compiler in a worker. Existing Next.js routes
+handle publishing, accounts and other server workflows. See [release checks](docs/RELEASE_CHECKLIST.md)
+before updating a live installation. The Sol executable embeds a Vite-built Preact client
+and loads the reader and Studio when opened. Both editions share lesson controls, style rules
+and the learner model. See [AGENTS.md](AGENTS.md) for verification commands.
 
 Theoria has no paid Pro product surface. Learning, creation, publishing, and advanced creator
 tools are free. When a creator workflow requires third-party compute, the user connects an account
@@ -91,7 +132,7 @@ git diff --check
 
 `fixtures/local/`, build output, dependency stores, and verification output are ignored. The
 repository vendors the exact built `mcf-npm` 1.1.0 authority as
-`vendor/mcf-npm-1.1.0.tgz`; no compiler repository is needed at install time and no donor build
+`vendor/mcf-npm-1.2.0-rc.1.tgz`; no compiler repository is needed at install time and no donor build
 scripts run during installation.
 
 ## Repository map

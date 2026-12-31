@@ -10,7 +10,13 @@ export type PackageKind =
   | "lesson"
   | "question_bank"
   | "asset_collection";
-export type McfVersion = "1.1";
+/** "1.2-rc.1" is a candidate: a later 1.2 will be another version, never this one under a new name. */
+export type McfVersion = "1.1" | "1.2-rc.1";
+export const mcfVersions: readonly McfVersion[] = ["1.1", "1.2-rc.1"];
+export const mcfCandidate = "1.2-rc.1" satisfies McfVersion;
+/** How a version is named to people. */
+export const mcfVersionName = (version: string): string =>
+  version === mcfCandidate ? "1.2 candidate" : version;
 export type PackageVisibility = "private" | "unlisted" | "public";
 export type ValidationState = "unchecked" | "valid" | "invalid" | "unavailable";
 
@@ -124,6 +130,7 @@ export interface DraftSourceFile {
 export interface DraftEditorState {
   readonly section:
     | "content"
+    | "figures"
     | "questions"
     | "assets"
     | "metadata"
@@ -131,6 +138,8 @@ export interface DraftEditorState {
     | "preview"
     | "publish";
   readonly selectedPath?: string;
+  /** A figure or a worked example of the selected lesson. */
+  readonly selectedBlockId?: string;
   readonly selectedChapterId?: string;
   readonly selectedLessonId?: string;
   readonly selectedActivityId?: string;
@@ -173,12 +182,33 @@ export interface LearnerQuestionState {
 
 export interface LearnerAssessmentState {
   readonly submitted: boolean;
+  /** 0 when `possible` is 0: such an assessment has no score. Use `assessmentScore`. */
   readonly score: number;
   readonly possible: number;
   readonly passed: boolean | null;
   readonly pendingManual: boolean;
+  /** The score counts the learner's own review of answers a person has to judge. */
+  readonly selfReviewed?: boolean;
+  /** What was scored automatically, kept so that a changed review can be counted again. */
+  readonly automatic?: { readonly earned: number; readonly possible: number };
   readonly attempts: number;
   readonly submittedAt: string;
+}
+
+/** The learner's own judgement of a written answer or an assignment. Never a teacher's grade. */
+export interface LearnerReview {
+  /** Rubric criterion id to the level id that fits. */
+  readonly levels?: Readonly<Record<string, string>>;
+  /** For an answer without a rubric. */
+  readonly points?: number;
+  readonly note?: string;
+  readonly updatedAt: string;
+}
+
+export interface LearnerBookmark {
+  readonly createdAt: string;
+  /** Set when the learner took the bookmark back, so that another device doesn't bring it back. */
+  readonly removedAt?: string;
 }
 
 export interface LearnerProgress {
@@ -213,6 +243,21 @@ export interface LearnerProgress {
       }
     >
   >;
+  /** Assignment text that was typed but not submitted yet. Keys: "lesson:activity". */
+  readonly assignmentDrafts?: Readonly<
+    Record<
+      string,
+      {
+        readonly text?: string;
+        readonly url?: string;
+        readonly updatedAt: string;
+      }
+    >
+  >;
+  /** Keys: "lesson:activity" for an assignment, "lesson:activity:question" for an answer. */
+  readonly reviews?: Readonly<Record<string, LearnerReview>>;
+  /** Keys: "lesson" or "lesson:activity". */
+  readonly bookmarks?: Readonly<Record<string, LearnerBookmark>>;
   readonly completedAt?: string;
   readonly startedAt: string;
   readonly lastOpenedAt: string;
@@ -253,3 +298,5 @@ export interface CompilationRecord {
   readonly syncState: "local" | "queued" | "synced";
   readonly owner?: LocalOwnershipReference;
 }
+
+export { mergeProgress } from "./merge-progress";

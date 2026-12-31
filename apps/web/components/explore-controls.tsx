@@ -85,12 +85,12 @@ export function ExploreControls({
     event.preventDefault();
     editingQuery.current = false;
     const next = new URLSearchParams(parameters);
-    const submitted: readonly (readonly [string, string])[] = [
+    const fields: readonly (readonly [string, string])[] = [
       ["q", text.trim()],
       ["level", level.trim()],
       ["language", language.trim()],
     ];
-    for (const [name, value] of submitted) {
+    for (const [name, value] of fields) {
       if (value) next.set(name, value);
       else next.delete(name);
     }

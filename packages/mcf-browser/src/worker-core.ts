@@ -1,10 +1,13 @@
 import {
-  packageId,
-  type PackageManifest,
+  mcfCandidate,
+  mcfVersions,
+  mcfVersionName,
   type ValidationDiagnostic,
   type ValidationSummary,
 } from "@theoria/package-model";
-import type { Diagnostic } from "mcf-npm/model";
+import { downlevel } from "mcf-npm/downlevel";
+import { parseCsv } from "mcf-npm/interactive";
+import type { Diagnostic, McfPackage } from "mcf-npm/model";
 import { validatePackage } from "mcf-npm/package";
 import {
   ArchiveSecurityError,
@@ -13,14 +16,21 @@ import {
   normalizeDirectoryFiles,
 } from "./archive";
 import { compileLearnerPackage, countPackage } from "./compiler";
+import { packageManifestFromMcf } from "./manifest";
 import type {
+  EngineOperation,
   EngineProgress,
   EngineResult,
   PackageInput,
   ReaderPackage,
 } from "./types";
 import { isLearnerRenderable } from "./types";
-import { clearVirtualFiles, mountVirtualFiles, type VirtualFile } from "./vfs";
+import {
+  clearVirtualFiles,
+  mountVirtualFiles,
+  readVirtualText,
+  type VirtualFile,
+} from "./vfs";
 
 const buffer = (bytes: Uint8Array): ArrayBuffer =>
   bytes.buffer.slice(
@@ -47,46 +57,10 @@ const convertDiagnostic = (value: Diagnostic): ValidationDiagnostic => ({
   ...(value.object_id === undefined ? {} : { objectId: value.object_id }),
 });
 
-const stringList = (value: unknown): readonly string[] | undefined =>
-  Array.isArray(value) && value.every((item) => typeof item === "string")
-    ? value
-    : undefined;
+export { packageManifestFromMcf };
 
-const packageLevel = (value: unknown): PackageManifest["level"] | undefined => {
-  if (typeof value === "string") return { identifier: value };
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    return undefined;
-  const record = value as Record<string, unknown>;
-  const label = typeof record.label === "string" ? record.label : undefined;
-  const identifier =
-    typeof record.identifier === "string" ? record.identifier : undefined;
-  return label || identifier
-    ? { ...(label ? { label } : {}), ...(identifier ? { identifier } : {}) }
-    : undefined;
-};
-
-const learningOutcomes = (
-  value: unknown,
-): PackageManifest["learningOutcomes"] | undefined => {
-  if (!Array.isArray(value)) return undefined;
-  const outcomes = value.flatMap((item) => {
-    if (typeof item === "string") return [{ statement: item }];
-    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-    const record = item as Record<string, unknown>;
-    if (typeof record.statement !== "string") return [];
-    return [
-      {
-        ...(typeof record.id === "string" ? { id: record.id } : {}),
-        statement: record.statement,
-      },
-    ];
-  });
-  return outcomes.length ? outcomes : undefined;
-};
-
-export const supportedMcfVersion = "1.1" as const;
-export const mcf10DeprecationMessage =
-  "MCF 1.0 is no longer supported. Theoria currently supports MCF 1.1.";
+const supported = `MCF ${mcfVersions.map(mcfVersionName).join(" and the ")}`;
+export const mcf10DeprecationMessage = `MCF 1.0 is no longer supported. Theoria currently supports ${supported}.`;
 
 const declaredMcfVersion = (
   files: readonly VirtualFile[],
@@ -94,22 +68,23 @@ const declaredMcfVersion = (
   const manifest = files.find((file) => file.path === "manifest.yaml");
   if (!manifest) return undefined;
   const source = new TextDecoder().decode(manifest.bytes);
-  const match = /^\s*mcf\s*:\s*(?:["']([^"']+)["']|([^\s#]+))/m.exec(source);
+  // Only the top level: an extension can have a field of the same name.
+  const match = /^mcf\s*:\s*(?:["']([^"']+)["']|([^\s#]+))/m.exec(source);
   return (match?.[1] ?? match?.[2])?.trim();
 };
 
 export const unsupportedMcfVersionReason = (
   version: string,
 ): string | undefined =>
-  version === supportedMcfVersion
+  mcfVersions.some((known) => known === version)
     ? undefined
     : version === "1.0"
       ? mcf10DeprecationMessage
-      : `MCF ${version} is not supported. Theoria currently supports MCF ${supportedMcfVersion}.`;
+      : `MCF ${version} is not supported. Theoria currently supports ${supported}.`;
 
 const unsupportedVersionResult = (
   requestId: string,
-  operation: "inspect" | "validate" | "compile",
+  operation: EngineOperation,
   inputName: string,
   version: string,
 ): EngineResult => {
@@ -131,48 +106,71 @@ const unsupportedVersionResult = (
   };
 };
 
-export function packageManifestFromMcf(value: ReaderPackage): PackageManifest {
-  const raw = value as unknown as Record<string, unknown>;
-  const subjects = stringList(value.subjects);
-  const keywords = stringList(value.keywords);
-  const level = packageLevel(value.level);
-  const outcomes = learningOutcomes(value.learning_outcomes);
-  return {
-    mcf: value.mcf,
-    kind: value.kind,
-    id: packageId(value.id),
-    title: value.title,
-    language: value.language,
-    version: value.version ?? "0.0.0",
-    ...(value.description === undefined
-      ? {}
-      : { description: value.description }),
-    ...(typeof raw.cover === "string" ? { cover: raw.cover } : {}),
-    authors: (value.authors ?? []).map((name) => ({ name })),
-    ...(value.license === undefined ? {} : { license: value.license }),
-    ...(subjects ? { subjects } : {}),
-    ...(keywords ? { keywords } : {}),
-    ...(level ? { level } : {}),
-    ...(outcomes ? { learningOutcomes: outcomes } : {}),
-    ...(typeof value.estimated_duration === "string"
-      ? { estimatedDuration: value.estimated_duration }
-      : {}),
-  };
-}
-
 const progress = (
   callback: (value: EngineProgress) => void,
   requestId: string,
-  operation: "inspect" | "validate" | "compile",
+  operation: EngineOperation,
   phase: EngineProgress["phase"],
   completed: number,
   message: string,
 ): void =>
   callback({ requestId, operation, phase, completed, total: 100, message });
 
-export async function executeEngineRequest(
+/**
+ * Puts the rows of a figure's data files next to the figure, as the program of the Sol app does, so
+ * that a figure can be computed without the package.
+ */
+function addFigureRows(value: McfPackage): void {
+  const file = (source: string) =>
+    source.startsWith("asset:")
+      ? (value.assets ?? []).find((asset) => asset.id === source.slice(6))!
+          .source
+      : source;
+  for (const lesson of lessonsOf(value))
+    for (const activity of lesson.activities)
+      for (const block of activity.blocks ?? []) {
+        if (block.kind !== "figure") continue;
+        const read = (block.figure.datasets ?? []).filter(
+          (data) => data.source,
+        );
+        if (read.length)
+          Object.assign(block, {
+            datasets: Object.fromEntries(
+              read.map(({ id, source, columns }) => [
+                id,
+                parseCsv(readVirtualText(`/package/${file(source!)}`), columns),
+              ]),
+            ),
+          });
+      }
+}
+
+const lessonsOf = (value: McfPackage) =>
+  value.kind === "course"
+    ? value.chapters.flatMap((chapter) => chapter.lessons)
+    : value.kind === "module"
+      ? value.lessons
+      : value.kind === "lesson"
+        ? [value.lesson]
+        : [];
+
+let previous: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs one request after another. The package being read is mounted for the whole worker, so two at
+ * the same time would read each other's files.
+ */
+export function executeEngineRequest(
+  ...request: Parameters<typeof execute>
+): Promise<EngineResult> {
+  const result = previous.then(() => execute(...request));
+  previous = result;
+  return result;
+}
+
+async function execute(
   requestId: string,
-  operation: "inspect" | "validate" | "compile",
+  operation: EngineOperation,
   input: PackageInput,
   onProgress: (value: EngineProgress) => void,
   isCancelled: () => boolean = () => false,
@@ -204,7 +202,7 @@ export async function executeEngineRequest(
       sourceArchive = createDeterministicArchive(files);
     }
     const declaredVersion = declaredMcfVersion(files);
-    if (declaredVersion && declaredVersion !== supportedMcfVersion) {
+    if (declaredVersion && unsupportedMcfVersionReason(declaredVersion)) {
       return unsupportedVersionResult(
         requestId,
         operation,
@@ -233,6 +231,7 @@ export async function executeEngineRequest(
       return { requestId, operation, status: "error", diagnostics };
     }
     if (isCancelled()) return { requestId, operation, status: "cancelled" };
+    addFigureRows(result.package);
     const counts = countPackage(result.package);
     const summary = {
       manifest: packageManifestFromMcf(result.package as ReaderPackage),
@@ -242,6 +241,25 @@ export async function executeEngineRequest(
       sourceChecksum: await checksum(sourceArchive),
       sourceSize: sourceArchive.byteLength,
     };
+    let older: Extract<EngineResult, { status: "ok" }>["downlevel"] | undefined;
+    if (operation === "downlevel") {
+      if (result.package.mcf !== mcfCandidate)
+        return {
+          requestId,
+          operation,
+          status: "unsupported",
+          reason: `Only the ${mcfVersionName(mcfCandidate)} can be written as MCF 1.1.`,
+          diagnostics,
+        };
+      const written = await downlevel("/package");
+      older = {
+        files: [...written.files].map(([path, bytes]) => ({
+          path,
+          bytes: buffer(bytes),
+        })),
+        report: written.report,
+      };
+    }
     let compiledArtifact: ArrayBuffer | undefined;
     if (operation === "compile") {
       if (!isLearnerRenderable(result.package.kind)) {
@@ -261,7 +279,17 @@ export async function executeEngineRequest(
         70,
         "Rendering learner package",
       );
-      const artifact = compileLearnerPackage(result.package, files);
+      // The compiled page has no figures. The 1.1 form of a candidate package keeps all its text.
+      let page = result.package;
+      let pageFiles = files;
+      if (page.mcf === mcfCandidate) {
+        pageFiles = [...(await downlevel("/package")).files].map(
+          ([path, bytes]) => ({ path, bytes }),
+        );
+        mountVirtualFiles(pageFiles);
+        page = (await validatePackage("/package")).package!;
+      }
+      const artifact = compileLearnerPackage(page, pageFiles);
       compiledArtifact = buffer(artifact);
       progress(
         onProgress,
@@ -286,6 +314,7 @@ export async function executeEngineRequest(
       validation,
       diagnostics,
       sourceArchive: buffer(sourceArchive),
+      ...(older ? { downlevel: older } : {}),
       ...(compiledArtifact === undefined ? {} : { compiledArtifact }),
     };
   } catch (error) {

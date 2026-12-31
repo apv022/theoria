@@ -13,6 +13,9 @@ export default tseslint.config(
       "**/.pnpm-state/**",
       "**/.pnpm-store/**",
       "**/node_modules/**",
+      "apps/sol/build/**",
+      "apps/sol/dist/**",
+      "apps/sol/web/vendor/**",
       ".verification/**",
       "fixtures/local/**",
       "supabase/.temp/**",
@@ -48,5 +51,18 @@ export default tseslint.config(
   {
     files: ["scripts/**/*.mjs"],
     languageOptions: { globals: globals.node },
+  },
+  {
+    // A plain page from this computer: there is no image service to go through.
+    files: ["apps/sol/web/**/*.tsx"],
+    rules: { "@next/next/no-img-element": "off" },
+  },
+  {
+    files: ["apps/sol/test/**/*.mjs"],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
+    files: ["apps/sol/web/public/*.js"],
+    languageOptions: { globals: globals.browser },
   },
 );

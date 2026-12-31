@@ -1,0 +1,9 @@
+mcf: "1.2-rc.1"
+kind: lesson
+id: org.example.new-questions
+title: "New question types"
+language: en
+version: "1.0.0"
+authors: ["Theoria"]
+license: CC0-1.0
+entry: lesson.mcf

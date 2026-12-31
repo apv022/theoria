@@ -1,35 +1,51 @@
+"use client";
+import { useAuth } from "../../components/auth-provider";
+import { useEffect, useState } from "react";
 import type {
   PublishedPackage,
   RepositorySubject,
 } from "@theoria/platform-client";
 import { LinkButton, Notice, Status } from "@theoria/ui";
 import { RepositoryPackageCard } from "../../components/repository-package-card";
-import { serverPlatformClient } from "../../lib/platform/server";
 
-export const dynamic = "force-dynamic";
-
-export default async function HomePage() {
-  const platform = await serverPlatformClient();
-  let recent: readonly PublishedPackage[] = [];
-  let subjects: readonly RepositorySubject[] = [];
-  let unavailable = false;
-  try {
-    [recent, subjects] = await Promise.all([
+export default function HomePage() {
+  const { platform } = useAuth();
+  const [catalog, setCatalog] = useState<{
+    recent: readonly PublishedPackage[];
+    subjects: readonly RepositorySubject[];
+    unavailable: boolean;
+  }>();
+  useEffect(() => {
+    let live = true;
+    Promise.all([
       platform.repository.listRecent(6),
       platform.repository.listSubjects(8),
-    ]);
-  } catch {
-    unavailable = true;
-  }
+    ]).then(
+      ([recent, subjects]) => {
+        if (live) setCatalog({ recent, subjects, unavailable: false });
+      },
+      () => {
+        if (live) setCatalog({ recent: [], subjects: [], unavailable: true });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [platform]);
+  const { recent, subjects, unavailable } = catalog ?? {
+    recent: [],
+    subjects: [],
+    unavailable: false,
+  };
   return (
     <div className="page-wrap platform-dashboard">
       <header className="dashboard-intro">
         <div>
-          <p className="section-label">Portable learning platform</p>
+          <p className="section-label">Theoria</p>
           <h1>Discover, learn, and create portable courses.</h1>
           <p>
-            Courses, progress, and drafts work locally without an account.
-            Publishing and synchronization remain explicit choices.
+            Open a course file in your library or browse the public collection.
+            Your work stays on this device until you choose to sync.
           </p>
         </div>
         <form action="/explore" role="search" className="dashboard-search">
@@ -67,7 +83,9 @@ export default async function HomePage() {
             View all
           </LinkButton>
         </header>
-        {unavailable ? (
+        {!catalog ? (
+          <p role="status">Checking for new courses…</p>
+        ) : unavailable ? (
           <Notice title="Repository unavailable">
             Public courses could not be loaded. Work saved in this browser
             remains available through Library and Creation Studio.

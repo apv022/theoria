@@ -45,6 +45,43 @@ jobs:
             playwright-report/
             .next/
 
+  sol:
+    name: Sol app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/sol/go.mod
+          cache-dependency-path: apps/sol/go.sum
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm --filter @theoria/sol-web typecheck
+      - run: cd apps/sol && test -z "$(gofmt -l internal main.go)" && go vet ./... && go test -race ./...
+      - run: apps/sol/build.sh 0.0.1 linux/amd64 linux/arm64
+      - name: Exercise the installed app in a disposable Sol
+        env:
+          SOL_COMMIT: d4fded0eeb2a985fa8e53645dfa3acc42c5ee150 # v0.3.42, as in sol-release.yml
+        run: |
+          corepack pnpm exec playwright install --with-deps chromium
+          git clone -q https://github.com/apv022/sol "$RUNNER_TEMP/sol-source"
+          git -C "$RUNNER_TEMP/sol-source" checkout -q "$SOL_COMMIT"
+          (cd "$RUNNER_TEMP/sol-source" && go build -o "$RUNNER_TEMP/sol" ./cmd/sol)
+          SOL_BIN="$RUNNER_TEMP/sol" node apps/sol/test/study.mjs
+
+  migration:
+    name: Temporary Postgres migration and rollback
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-16 postgresql-16-pgtap
+      - run: PG_BIN=/usr/lib/postgresql/16/bin bash scripts/test-database.sh
+
   supabase:
     name: Supabase database
     runs-on: ubuntu-latest

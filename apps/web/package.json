@@ -20,7 +20,8 @@
     "@theoria/sync": "workspace:*",
     "@theoria/ui": "workspace:*",
     "katex": "0.16.22",
-    "next": "16.2.11",
+    "mcf-npm": "file:../../vendor/mcf-npm-1.2.0-rc.1.tgz",
+    "next": "16.5.3",
     "react": "19.1.1",
     "react-dom": "19.1.1"
   },

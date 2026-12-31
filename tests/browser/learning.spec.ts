@@ -30,7 +30,7 @@ function savedReaderState(page: Page, store: "library" | "progress") {
 
 async function importSmall(page: Page) {
   await page.goto("/library");
-  await page.locator('input[type="file"]').setInputFiles(small);
+  await page.getByLabel("Import course file").setInputFiles(small);
   await expect(
     page.getByRole("heading", { name: "Minimal MCF Course" }),
   ).toBeVisible();
@@ -75,6 +75,7 @@ test("compiler output can be referenced by the library and opened in the reader"
     page.getByRole("heading", { name: "Package ready" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Add to library" }).click();
+  await expect(page.getByText("was added to your library")).toBeVisible();
   // Navigation tears down the document. Confirm the async library write first.
   await expect.poll(() => savedReaderState(page, "library")).toBe(true);
   await page.goto("/library");
@@ -146,32 +147,27 @@ test("cached multi-lesson package navigates between lessons offline", async ({
 }) => {
   await page.goto("/library");
   await page
-    .locator('input[type="file"]')
+    .getByLabel("Import course file")
     .setInputFiles(`${fixtureRoot}/standalone-module.mcf.zip`);
   await page.getByRole("link", { name: "Start learning" }).click();
   const next = page.getByRole("link", {
     name: "Sequence evidence and reasoning",
     exact: true,
   });
-  const target = await next.getAttribute("href");
-  expect(target).toBeTruthy();
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
-  await expect
-    .poll(() =>
-      page.evaluate(async (url) => Boolean(await caches.match(url!)), target),
-    )
-    .toBe(true);
   await context.setOffline(true);
   try {
     await next.click();
-    await expect(
-      page.getByRole("heading", {
-        name: "Sequence evidence and reasoning",
-        exact: true,
-      }),
-    ).toBeVisible();
+    const heading = page.getByRole("heading", {
+      name: "Sequence evidence and reasoning",
+      exact: true,
+    });
+    await expect(heading).toBeVisible();
+    // The address of a lesson that was never loaded from the server also opens by itself.
+    await page.reload();
+    await expect(heading).toBeVisible();
   } finally {
     await context.setOffline(false);
   }
@@ -200,7 +196,7 @@ test("opens standalone module, standalone lesson, and all-question feature fixtu
 
   for (const fixture of fixtures) {
     await page.goto("/library");
-    await page.locator('input[type="file"]').setInputFiles(fixture.path);
+    await page.getByLabel("Import course file").setInputFiles(fixture.path);
     const card = page
       .locator(".library-card")
       .filter({ hasText: fixture.title });
@@ -227,7 +223,7 @@ test("Reader renders authored rich content across question controls without weak
 }) => {
   await page.goto("/library");
   await page
-    .locator('input[type="file"]')
+    .getByLabel("Import course file")
     .setInputFiles(`${fixtureRoot}/feature-showcase.mcf.zip`);
   const card = page
     .locator(".library-card")

@@ -3,6 +3,7 @@
 import { draftFromResult } from "@theoria/authoring";
 import { WorkerMcfEngine } from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
+import { diagnosticText, isQuotaError } from "../lib/library";
 import {
   packageId,
   type LearnerProgress,
@@ -119,7 +120,7 @@ export function PublishedPackageActions({
     if (result.status !== "ok")
       throw new Error(
         result.status === "error"
-          ? result.diagnostics.map((item) => item.message).join(" ")
+          ? diagnosticText(result.diagnostics)
           : result.status === "unsupported"
             ? result.reason
             : "Validation was cancelled.",
@@ -172,15 +173,20 @@ export function PublishedPackageActions({
         origin: "repository",
         source: { type: "package", packageRecordId: localId },
       });
+      setProgress(await store.progress.get(localId));
       setAdded(true);
+      setMessage(
+        `${manifest.title} was added to this browser.${otherVersion ? " Your library can bring answers over from the other version." : ""}`,
+      );
       setOtherVersion(false);
-      setMessage(`${manifest.title} was added to this browser.`);
     })()
       .catch((reason) =>
         setError(
-          reason instanceof Error
-            ? reason.message
-            : "The package could not be added.",
+          isQuotaError(reason)
+            ? "Browser storage quota was exceeded. Remove another local package and try again."
+            : reason instanceof Error
+              ? reason.message
+              : "The package could not be added.",
         ),
       )
       .finally(() => setBusy(false));
@@ -337,8 +343,9 @@ export function PublishedPackageActions({
       ) : null}
       {otherVersion && !added ? (
         <Notice title="Another version is already local">
-          Adding this release creates a separate local package and preserves
-          progress for the older version.
+          Adding this release creates a separate local package. The other
+          version keeps its progress, and your library can bring over the
+          answers to questions that didn’t change.
         </Notice>
       ) : null}
       {message ? <p role="status">{message}</p> : null}

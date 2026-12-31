@@ -1,6 +1,13 @@
 "use client";
 
 import {
+  WorkerMcfEngine,
+  type DownlevelLoss,
+  type EngineOperation,
+  type EngineProgress,
+  type EngineResult,
+} from "@theoria/mcf-browser";
+import {
   acceptValidation,
   addActivity,
   addChapter,
@@ -8,12 +15,15 @@ import {
   addLesson,
   addQuestion,
   authoringLessons,
+  draftArchive,
   draftAssetUsages,
   draftInput,
   duplicateActivity,
   duplicateChapter,
   duplicateLesson,
   duplicateQuestion,
+  figuresOf,
+  filesArchive,
   fileText,
   migrateDraft,
   moveActivity,
@@ -32,6 +42,7 @@ import {
   updatePackageMetadata,
   updateQuestion,
   updateSourceText,
+  upgradeToCandidate,
   withValidation,
   type AuthoringActivity,
   type AuthoringLesson,
@@ -39,23 +50,24 @@ import {
   type AuthoringQuestion,
   type AuthoringQuestionType,
 } from "@theoria/authoring";
-import {
-  WorkerMcfEngine,
-  type EngineOperation,
-  type EngineProgress,
-  type EngineResult,
-} from "@theoria/mcf-browser";
 import { IndexedDbLocalStore } from "@theoria/local-store";
 import {
   type CompilationRecord,
+  draftId as asDraftId,
+  mcfCandidate,
+  mcfVersionName,
   type PackageDraft,
   type ValidationDiagnostic,
 } from "@theoria/package-model";
 import { localPackageId } from "@theoria/reader";
 import { Button, Status } from "@theoria/ui";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  lazy,
+  Suspense,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -63,8 +75,22 @@ import {
   type ChangeEvent,
 } from "react";
 import { useAuth } from "./auth-provider";
+import { StudioHostContext } from "./studio-host";
+import { patched, type Data } from "./studio-fields";
+import {
+  CandidateFields,
+  candidateTypes,
+  isCandidateType,
+} from "./studio-question-form";
+import { QuestionSemanticsEditor } from "./studio-question-semantics";
 import { StudioPublishingPanel } from "./studio-publishing-panel";
 import { SyncStatus } from "./sync-status";
+
+// Figures bring their runtime along, so they come when they are wanted.
+const StudioFigures = lazy(() => import("./studio-figures"));
+const StudioTryout = lazy(async () => ({
+  default: (await import("./studio-tryout")).StudioTryout,
+}));
 
 const store =
   typeof indexedDB === "undefined" ? undefined : new IndexedDbLocalStore();
@@ -154,10 +180,44 @@ function Diagnostics({
         <div className="validation-empty">
           <span aria-hidden="true">◇</span>
           <strong>No diagnostics</strong>
-          <p>Real worker validation results appear here.</p>
+          <p>Problems in the course are listed here after a check.</p>
         </div>
       )}
     </aside>
+  );
+}
+
+/** Names separated by commas. What is typed stays as typed; the draft gets the parts. */
+function ListField({
+  label,
+  value,
+  hint,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: readonly string[];
+  readonly hint?: string;
+  readonly onChange: (value: string[]) => void;
+}) {
+  const split = (text: string) =>
+    text
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  const [text, setText] = useState(value.join(", "));
+  const shown = split(text).join() === value.join() ? text : value.join(", ");
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        value={shown}
+        onChange={(event) => {
+          setText(event.target.value);
+          onChange(split(event.target.value));
+        }}
+      />
+      {hint ? <small>{hint}</small> : null}
+    </label>
   );
 }
 
@@ -170,7 +230,6 @@ function MetadataEditor({
 }) {
   const set = (patch: Record<string, unknown>, label: string) =>
     onChange(updatePackageMetadata(pkg, patch), label);
-  const authors = (pkg.authors ?? []).join(", ");
   return (
     <section className="studio-form" aria-labelledby="metadata-heading">
       <header>
@@ -223,61 +282,23 @@ function MetadataEditor({
           />
         </label>
       </div>
-      <label className="field">
-        <span>Authors and contributors</span>
-        <input
-          value={authors}
-          onChange={(event) =>
-            set(
-              {
-                authors: event.target.value
-                  .split(",")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-              },
-              "Edit authors",
-            )
-          }
-        />
-        <small>
-          Comma-separated names. Contributor roles remain available in Source.
-        </small>
-      </label>
+      <ListField
+        label="Authors and contributors"
+        value={pkg.authors ?? []}
+        hint="Comma-separated names. Contributor roles remain available in Source."
+        onChange={(authors) => set({ authors }, "Edit authors")}
+      />
       <div className="form-columns">
-        <label className="field">
-          <span>Subjects</span>
-          <input
-            value={((pkg.subjects as string[] | undefined) ?? []).join(", ")}
-            onChange={(event) =>
-              set(
-                {
-                  subjects: event.target.value
-                    .split(",")
-                    .map((item) => item.trim())
-                    .filter(Boolean),
-                },
-                "Edit subjects",
-              )
-            }
-          />
-        </label>
-        <label className="field">
-          <span>Keywords</span>
-          <input
-            value={((pkg.keywords as string[] | undefined) ?? []).join(", ")}
-            onChange={(event) =>
-              set(
-                {
-                  keywords: event.target.value
-                    .split(",")
-                    .map((item) => item.trim())
-                    .filter(Boolean),
-                },
-                "Edit keywords",
-              )
-            }
-          />
-        </label>
+        <ListField
+          label="Subjects"
+          value={(pkg.subjects as string[] | undefined) ?? []}
+          onChange={(subjects) => set({ subjects }, "Edit subjects")}
+        />
+        <ListField
+          label="Keywords"
+          value={(pkg.keywords as string[] | undefined) ?? []}
+          onChange={(keywords) => set({ keywords }, "Edit keywords")}
+        />
         <label className="field">
           <span>Duration</span>
           <input
@@ -697,50 +718,50 @@ function ContentEditor({
           ) : null}
           {activity.type === "assignment" ? (
             <div className="form-columns">
-              <label className="field">
-                <span>Submission modes</span>
-                <input
-                  value={(activity.submission?.modes ?? []).join(", ")}
-                  onChange={(event) =>
-                    mutateActivity(
-                      {
-                        submission: {
-                          ...(activity.submission ?? { modes: [] }),
-                          modes: event.target.value
-                            .split(",")
-                            .map((item) => item.trim())
-                            .filter((item) =>
-                              ["text", "file", "url"].includes(item),
-                            ) as ("text" | "file" | "url")[],
-                        },
+              <fieldset className="field check-list">
+                <legend>Submission modes</legend>
+                {(["text", "file", "url"] as const).map((mode) => {
+                  const modes = activity.submission?.modes ?? [];
+                  return (
+                    <label className="check-field" key={mode}>
+                      <input
+                        type="checkbox"
+                        checked={modes.includes(mode)}
+                        onChange={(event) =>
+                          mutateActivity(
+                            {
+                              submission: {
+                                ...(activity.submission ?? { modes: [] }),
+                                modes: event.target.checked
+                                  ? [...modes, mode]
+                                  : modes.filter((item) => item !== mode),
+                              },
+                            },
+                            "Edit submission modes",
+                          )
+                        }
+                      />
+                      {mode}
+                    </label>
+                  );
+                })}
+              </fieldset>
+              <ListField
+                key={activity.id}
+                label="Accepted media types"
+                value={activity.submission?.accepted_media_types ?? []}
+                onChange={(accepted_media_types) =>
+                  mutateActivity(
+                    {
+                      submission: {
+                        ...(activity.submission ?? { modes: ["text"] }),
+                        accepted_media_types,
                       },
-                      "Edit submission modes",
-                    )
-                  }
-                />
-              </label>
-              <label className="field">
-                <span>Accepted media types</span>
-                <input
-                  value={
-                    activity.submission?.accepted_media_types?.join(", ") ?? ""
-                  }
-                  onChange={(event) =>
-                    mutateActivity(
-                      {
-                        submission: {
-                          ...(activity.submission ?? { modes: ["text"] }),
-                          accepted_media_types: event.target.value
-                            .split(",")
-                            .map((item) => item.trim())
-                            .filter(Boolean),
-                        },
-                      },
-                      "Edit accepted media",
-                    )
-                  }
-                />
-              </label>
+                    },
+                    "Edit accepted media",
+                  )
+                }
+              />
               <label className="field">
                 <span>Rubric ID</span>
                 <input
@@ -771,6 +792,12 @@ function ContentEditor({
             <small>
               Fenced code, tables, links, math, and asset references are
               preserved literally.
+              {activity.questions.length
+                ? " A line like <div data-mcf-question=…> is the place of a question. Move it to move the question."
+                : ""}
+              {activity.blocks?.some((block) => block.kind !== "markdown")
+                ? " Figures and worked examples have such a line as well; edit them under Figures."
+                : ""}
             </small>
           </label>
           <div className="studio-inline-actions">
@@ -848,12 +875,14 @@ function ContentEditor({
 }
 
 function QuestionEditor({
+  draft,
   pkg,
   lessonId,
   activityId,
   questionId,
   onChange,
 }: {
+  readonly draft: PackageDraft;
   readonly pkg: AuthoringPackage;
   readonly lessonId: string;
   readonly activityId: string | undefined;
@@ -876,156 +905,214 @@ function QuestionEditor({
   const question =
     activity?.questions.find((item) => item.id === questionId) ??
     activity?.questions[0];
+  const candidate = pkg.mcf === mcfCandidate;
+  const figures = figuresOf(lesson);
+  const settable = figures.find((figure) => figure.parameters?.length);
+  const [trying, setTrying] = useState(false);
   const mutate = (patch: Partial<AuthoringQuestion>, label: string) => {
     if (!activity || !question) return;
     onChange(
-      updateQuestion(
-        pkg,
-        lessonId,
-        activity.id,
-        question.id,
-        (value) => ({ ...value, ...patch }) as AuthoringQuestion,
+      updateQuestion(pkg, lessonId, activity.id, question.id, (value) =>
+        patched(value, patch as Data),
       ),
       label,
     );
   };
   return (
-    <section className="studio-form">
-      <header>
-        <p className="section-label">Question builder</p>
-        <h2>{question?.prompt ?? "Add a question"}</h2>
-      </header>
-      <div className="question-type-grid">
-        {questionTypes.map((type) => (
-          <Button
-            className="button-secondary"
-            key={type}
-            disabled={!activity}
-            onClick={() => {
-              if (!activity) return;
-              const added = addQuestion(pkg, lessonId, activity.id, type);
-              onChange(added.package, `Add ${type} question`, {
-                activityId: activity.id,
-                questionId: added.questionId,
-              });
-            }}
-          >
-            + {type.replaceAll("_", " ")}
-          </Button>
-        ))}
-      </div>
-      {!activity ? (
-        <p>
-          Add or select a practice, assessment, or assignment activity first.
-        </p>
-      ) : question ? (
-        <>
-          <div className="form-columns">
-            <label className="field">
-              <span>Type</span>
-              <input value={question.type} readOnly />
-            </label>
-            <label className="field">
-              <span>Points</span>
-              <input
-                type="number"
-                min="0"
-                step="0.25"
-                value={question.points}
-                onChange={(event) =>
-                  mutate({ points: Number(event.target.value) }, "Edit points")
+    <>
+      <section className="studio-form">
+        <header>
+          <p className="section-label">Question builder</p>
+          <h2>{question?.prompt ?? "Add a question"}</h2>
+        </header>
+        <div className="question-type-grid">
+          {[...questionTypes, ...(candidate ? candidateTypes : [])].map(
+            (type) => (
+              <Button
+                className="button-secondary"
+                key={type}
+                disabled={!activity || (type === "manipulative" && !settable)}
+                title={
+                  type === "manipulative" && !settable
+                    ? "It asks to set up a figure. Add one with a parameter under Figures first."
+                    : undefined
                 }
-              />
-            </label>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                checked={question.required}
-                onChange={(event) =>
-                  mutate({ required: event.target.checked }, "Toggle required")
-                }
-              />
-              Required
-            </label>
-          </div>
-          <label className="field">
-            <span>Prompt</span>
-            <textarea
-              rows={4}
-              value={question.prompt}
-              onChange={(event) =>
-                mutate({ prompt: event.target.value }, "Edit prompt")
-              }
-            />
-          </label>
-          <QuestionSemanticsEditor question={question} onApply={mutate} />
-          <div className="form-columns">
-            <label className="field">
-              <span>Hint</span>
-              <textarea
-                value={question.hint ?? ""}
-                onChange={(event) =>
-                  mutate({ hint: event.target.value }, "Edit hint")
-                }
-              />
-            </label>
-            <label className="field">
-              <span>Explanation / targeted feedback</span>
-              <textarea
-                value={question.explanation ?? ""}
-                onChange={(event) =>
-                  mutate(
-                    { explanation: event.target.value },
-                    "Edit explanation",
-                  )
-                }
-              />
-            </label>
-          </div>
-          <div className="studio-inline-actions">
-            <Button
-              className="button-secondary"
-              onClick={() => {
-                const copy = duplicateQuestion(
-                  pkg,
-                  lessonId,
-                  activity.id,
-                  question.id,
-                );
-                onChange(copy.package, "Duplicate question", {
-                  questionId: copy.questionId,
-                });
-              }}
-            >
-              Duplicate question
-            </Button>
-            <Button
-              className="button-danger"
-              onClick={() => {
-                if (confirm(`Delete question “${question.id}”?`))
-                  onChange(
-                    removeQuestion(pkg, lessonId, activity.id, question.id),
-                    "Delete question",
+                onClick={() => {
+                  if (!activity) return;
+                  const added = addQuestion(
+                    pkg,
+                    lessonId,
+                    activity.id,
+                    type,
+                    type === "manipulative" || type === "observation"
+                      ? settable
+                      : undefined,
                   );
-              }}
-            >
-              Delete question
-            </Button>
-          </div>
-        </>
-      ) : (
-        <p>This activity has no questions yet.</p>
-      )}
-      <RubricJsonEditor
-        value={pkg.rubrics ?? []}
-        onApply={(rubrics) =>
-          onChange(
-            updatePackageMetadata(pkg, { rubrics }),
-            "Edit package rubrics",
-          )
-        }
-      />
-    </section>
+                  onChange(added.package, `Add ${type} question`, {
+                    activityId: activity.id,
+                    questionId: added.questionId,
+                  });
+                }}
+              >
+                + {type.replaceAll("_", " ")}
+              </Button>
+            ),
+          )}
+        </div>
+        {!activity ? (
+          <p>
+            Add or select a practice, assessment, or assignment activity first.
+          </p>
+        ) : question ? (
+          <>
+            <div className="form-columns">
+              <label className="field">
+                <span>Type</span>
+                <input value={question.type} readOnly />
+              </label>
+              <label className="field">
+                <span>Points</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.25"
+                  value={question.points}
+                  onChange={(event) =>
+                    mutate(
+                      { points: Number(event.target.value) },
+                      "Edit points",
+                    )
+                  }
+                />
+              </label>
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  checked={question.required}
+                  onChange={(event) =>
+                    mutate(
+                      { required: event.target.checked },
+                      "Toggle required",
+                    )
+                  }
+                />
+                Required
+              </label>
+            </div>
+            <label className="field">
+              <span>Prompt</span>
+              <textarea
+                rows={4}
+                value={question.prompt}
+                onChange={(event) =>
+                  mutate({ prompt: event.target.value }, "Edit prompt")
+                }
+              />
+            </label>
+            {isCandidateType(question.type) ? null : (
+              <QuestionSemanticsEditor question={question} onApply={mutate} />
+            )}
+            {candidate ? (
+              <CandidateFields
+                key={question.id}
+                question={question}
+                figures={figures}
+                onChange={(patch) =>
+                  mutate(patch as Partial<AuthoringQuestion>, "Edit question")
+                }
+              />
+            ) : null}
+            <div className="form-columns">
+              <label className="field">
+                <span>Hint</span>
+                <textarea
+                  value={question.hint ?? ""}
+                  onChange={(event) =>
+                    mutate({ hint: event.target.value }, "Edit hint")
+                  }
+                />
+              </label>
+              <label className="field">
+                <span>Explanation / targeted feedback</span>
+                <textarea
+                  value={question.explanation ?? ""}
+                  onChange={(event) =>
+                    mutate(
+                      { explanation: event.target.value },
+                      "Edit explanation",
+                    )
+                  }
+                />
+              </label>
+            </div>
+            <div className="studio-inline-actions">
+              <Button
+                className="button-secondary"
+                onClick={() => {
+                  const copy = duplicateQuestion(
+                    pkg,
+                    lessonId,
+                    activity.id,
+                    question.id,
+                  );
+                  onChange(copy.package, "Duplicate question", {
+                    questionId: copy.questionId,
+                  });
+                }}
+              >
+                Duplicate question
+              </Button>
+              <Button
+                className="button-danger"
+                onClick={() => {
+                  if (confirm(`Delete question “${question.id}”?`))
+                    onChange(
+                      removeQuestion(pkg, lessonId, activity.id, question.id),
+                      "Delete question",
+                    );
+                }}
+              >
+                Delete question
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p>This activity has no questions yet.</p>
+        )}
+        <RubricJsonEditor
+          value={pkg.rubrics ?? []}
+          onApply={(rubrics) =>
+            onChange(
+              updatePackageMetadata(pkg, { rubrics }),
+              "Edit package rubrics",
+            )
+          }
+        />
+      </section>
+      {activity && question ? (
+        <details
+          className="studio-tryout"
+          open={trying}
+          onToggle={(event) => setTrying(event.currentTarget.open)}
+        >
+          <summary>Try this question</summary>
+          {trying ? (
+            <Suspense fallback={<p role="status">Loading…</p>}>
+              <StudioTryout
+                draft={draft}
+                pkg={pkg}
+                lessonId={lessonId}
+                part={{
+                  kind: "question",
+                  activityId: activity.id,
+                  id: question.id,
+                }}
+              />
+            </Suspense>
+          ) : null}
+        </details>
+      ) : null}
+    </>
   );
 }
 
@@ -1068,73 +1155,134 @@ function RubricJsonEditor({
   );
 }
 
-function QuestionSemanticsEditor({
-  question,
-  onApply,
-}: {
-  readonly question: AuthoringQuestion;
-  readonly onApply: (patch: Partial<AuthoringQuestion>, label: string) => void;
-}) {
-  const value = JSON.stringify(
-    {
-      answer: question.answer,
-      answers: question.answers,
-      options: question.options,
-      premises: question.premises,
-      responses: question.responses,
-      items: question.items,
-      tolerance: question.tolerance,
-      unit: question.unit,
-      normalization: question.normalization,
-      scoring: question.scoring,
-      reuse_responses: question.reuse_responses,
-      minimum_words: question.minimum_words,
-      minimum_sentences: question.minimum_sentences,
-      keywords: question.keywords,
-      minimum_keywords: question.minimum_keywords,
-      evaluation: question.evaluation,
-      rubric: question.rubric,
-    },
-    null,
-    2,
-  );
-  const [buffer, setBuffer] = useState(value);
-  const [invalid, setInvalid] = useState(false);
-  useEffect(() => {
-    setBuffer(value);
-    setInvalid(false);
-  }, [question.id, value]);
+/** The choice to use what is new in MCF 1.2, with what it means. Nothing changes without it. */
+function CandidateChoice({ onUpgrade }: { readonly onUpgrade: () => void }) {
   return (
-    <label className="field">
-      <span>Answer and type-specific fields (JSON)</span>
-      <textarea
-        rows={10}
-        value={buffer}
-        aria-invalid={invalid}
-        onChange={(event) => {
-          setBuffer(event.target.value);
-          setInvalid(false);
-        }}
-        onBlur={() => {
-          try {
-            onApply(JSON.parse(buffer), "Edit question semantics");
-            setInvalid(false);
-          } catch {
-            setInvalid(true);
-          }
-        }}
-      />
-      <small>
-        Options accept weights and selected-option feedback. Matching, ordering,
-        normalization, partial scoring, tolerances, and response reuse use their
-        MCF field names. Valid JSON is applied when focus leaves this field.
-      </small>
-      {invalid ? (
-        <strong role="alert">Fix the JSON before leaving this field.</strong>
-      ) : null}
-    </label>
+    <section className="studio-form">
+      <header>
+        <p className="section-label">Figures and worked examples</p>
+        <h2>These need the 1.2 candidate of MCF</h2>
+      </header>
+      <p>
+        MCF 1.2 adds figures that a learner can change, simulations, worked
+        examples that open step by step, and questions about formulas, matrices,
+        figures, measurements and code. It is a release candidate: the format is
+        written down and tested, but can still change before it is final.
+      </p>
+      <ul>
+        <li>
+          Your text, questions and ids stay as they are, and so does the
+          progress of people who already use the course.
+        </li>
+        <li>
+          Programs that only know MCF 1.1 can’t open the course any more. You
+          can export a 1.1 version at any time; figures become a picture, a
+          table or a text there, and you see a list of what is lost.
+        </li>
+        <li>The public repository doesn’t take 1.2 courses yet.</li>
+        <li>
+          This draft can’t be turned back. Export it first if you want to keep
+          the 1.1 version.
+        </li>
+      </ul>
+      <Button onClick={onUpgrade}>Use the 1.2 candidate for this draft</Button>
+    </section>
   );
 }
+
+interface OlderVersion {
+  readonly file: Blob;
+  readonly report: readonly DownlevelLoss[];
+}
+
+/** What is lost in the 1.1 version, before it is saved. */
+function OlderReport({
+  older,
+  onSave,
+  onClose,
+}: {
+  readonly older: OlderVersion;
+  readonly onSave: () => void;
+  readonly onClose: () => void;
+}) {
+  return (
+    <section
+      className="studio-form studio-older"
+      aria-labelledby="older-heading"
+    >
+      <h2 id="older-heading">Export as MCF 1.1</h2>
+      {older.report.length ? (
+        <>
+          <p>
+            The draft itself stays as it is. The 1.1 version loses{" "}
+            {older.report.length === 1
+              ? "one thing"
+              : `${older.report.length} things`}
+            :
+          </p>
+          <div className="table-scroll" tabIndex={0} role="group">
+            <table>
+              <thead>
+                <tr>
+                  <th>What</th>
+                  <th>Where</th>
+                  <th>What is lost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {older.report.map((item, index) => (
+                  <tr key={index}>
+                    <td>
+                      {item.type.replaceAll("_", " ")}{" "}
+                      <code>{item.object}</code>
+                    </td>
+                    <td>
+                      <code>{item.file}</code>
+                    </td>
+                    <td>{item.lost}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <p>Nothing is lost: the course uses nothing that 1.1 doesn’t have.</p>
+      )}
+      <div className="studio-inline-actions">
+        <Button onClick={onSave}>Save the 1.1 version</Button>
+        <Button className="button-secondary" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+const isSameDraft = (
+  left: PackageDraft | undefined,
+  right: PackageDraft | undefined,
+): boolean =>
+  left?.updatedAt === right?.updatedAt && left?.revision === right?.revision;
+
+/**
+ * Puts the outcome of a check into the draft it was made for. Checking takes a while, and an answer
+ * for older text must not replace what was typed since.
+ */
+const withResult =
+  (checked: PackageDraft, result: EngineResult) =>
+  (value: PackageDraft | undefined): PackageDraft | undefined =>
+    !value || value.sourceFiles !== checked.sourceFiles
+      ? value
+      : result.status === "ok"
+        ? acceptValidation(value, result)
+        : result.status === "error"
+          ? withValidation(value, {
+              state: "invalid",
+              diagnostics: result.diagnostics,
+              checkedAt: new Date().toISOString(),
+            })
+          : value;
 
 export function StudioDraftWorkspace({
   draftId,
@@ -1142,6 +1290,9 @@ export function StudioDraftWorkspace({
   readonly draftId: string;
 }) {
   const { identity } = useAuth();
+  const host = useContext(StudioHostContext);
+  const router = useRouter();
+  const saveFile = host.saveFile ?? download;
   const engine = useMemo(() => new WorkerMcfEngine(), []);
   const [draft, setDraft] = useState<PackageDraft>();
   const [saveState, setSaveState] = useState<
@@ -1157,6 +1308,14 @@ export function StudioDraftWorkspace({
   const [assetMessage, setAssetMessage] = useState<string>();
   const [coverUrl, setCoverUrl] = useState<string>();
   const validationRequest = useRef<string | undefined>(undefined);
+  // The draft as it is on the page, and as this page last read or stored it.
+  const latest = useRef<PackageDraft>(undefined);
+  const saved = useRef<PackageDraft>(undefined);
+  const writing = useRef(0);
+  const unapplied = useRef(false);
+  unapplied.current = sourceDirty;
+  const [conflict, setConflict] = useState(false);
+  const [older, setOlder] = useState<OlderVersion>();
 
   useEffect(() => {
     void engine.initialize();
@@ -1165,47 +1324,120 @@ export function StudioDraftWorkspace({
       setSaveState("error");
       return;
     }
-    void store.drafts.get(draftId as PackageDraft["id"]).then((value) => {
-      const migrated = migrateDraft(value);
-      if (!migrated)
-        setError("This draft is missing or uses an unsupported schema.");
-      else {
+    void store.drafts
+      .get(draftId as PackageDraft["id"])
+      .then((value) => {
+        const migrated = migrateDraft(value);
+        if (!migrated) {
+          setError("This draft is missing or uses an unsupported schema.");
+          return;
+        }
+        saved.current = migrated;
         setDraft(migrated);
         const selected =
           migrated.sourceFiles.find(
             (file) => file.path === migrated.editor.selectedPath,
           ) ?? migrated.sourceFiles.find((file) => file.kind === "text");
-        if (selected) {
-          setSourcePath(selected.path);
-          setSourceBuffer(fileText(selected));
-        }
+        if (selected) setSourcePath(selected.path);
         setSaveState("saved");
-      }
-    });
+      })
+      .catch(() => {
+        setError("This browser’s storage could not be read. Reload the page.");
+        setSaveState("error");
+      });
     return () => engine.dispose();
   }, [draftId, engine]);
 
-  useEffect(() => {
-    if (!draft || !store || saveState === "loading") return;
+  /** Stores the newest draft, unless another tab or a sync stored a different one meanwhile. */
+  const save = useCallback(async () => {
+    const value = latest.current;
+    if (!store || !value || value === saved.current) return;
+    const before = saved.current;
+    if (!before) return;
     setSaveState("saving");
-    const timer = setTimeout(() => {
-      void store.drafts
-        .put(draft)
-        .then(() => setSaveState("saved"))
-        .catch((reason) => {
-          setSaveState("error");
-          setError(
-            reason instanceof DOMException &&
-              reason.name === "QuotaExceededError"
-              ? "Browser storage quota was exceeded. Export and remove unused drafts."
-              : reason instanceof Error
-                ? reason.message
-                : "Autosave failed.",
-          );
-        });
-    }, 350);
+    // Set first: the next save starts from this one.
+    saved.current = value;
+    writing.current += 1;
+    try {
+      if (!(await store.drafts.putIfUnchanged(value, before))) {
+        saved.current = before;
+        setConflict(true);
+        setSaveState("error");
+        return;
+      }
+      if (latest.current === value) setSaveState("saved");
+    } catch (reason) {
+      if (saved.current === value) saved.current = before;
+      setSaveState("error");
+      setError(
+        reason instanceof DOMException && reason.name === "QuotaExceededError"
+          ? "Browser storage quota was exceeded. Export and remove unused drafts."
+          : reason instanceof Error
+            ? reason.message
+            : "Autosave failed.",
+      );
+    } finally {
+      writing.current -= 1;
+    }
+  }, []);
+
+  useEffect(() => {
+    latest.current = draft;
+    if (!draft || draft === saved.current || conflict) return;
+    setSaveState("saving");
+    const timer = setTimeout(() => void save(), 350);
     return () => clearTimeout(timer);
-  }, [draft]);
+  }, [conflict, draft, save]);
+
+  // The last change is still waiting when someone leaves right after typing.
+  useEffect(() => {
+    const leave = () => void save();
+    const visibility = () => {
+      if (document.visibilityState === "hidden") leave();
+    };
+    // Another tab or a sync stored a newer draft, and nothing here is unsaved: show that one.
+    const refresh = () => {
+      if (!store || !latest.current || latest.current !== saved.current) return;
+      void store.drafts
+        .get(latest.current.id)
+        .then((value) => {
+          const stored = migrateDraft(value);
+          if (
+            !stored ||
+            latest.current !== saved.current ||
+            isSameDraft(stored, saved.current)
+          )
+            return;
+          saved.current = stored;
+          setDraft(stored);
+        })
+        .catch(() => undefined);
+    };
+    // Closing the tab doesn't wait for the storage, so ask while something is still on its way there.
+    const ask = (event: BeforeUnloadEvent) => {
+      if (
+        latest.current === saved.current &&
+        !writing.current &&
+        !unapplied.current
+      )
+        return;
+      leave();
+      event.preventDefault();
+    };
+    addEventListener("beforeunload", ask);
+    addEventListener("pagehide", leave);
+    addEventListener("focus", refresh);
+    addEventListener("theoria-sync-change", refresh);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      leave();
+      removeEventListener("beforeunload", ask);
+      removeEventListener("pagehide", leave);
+      removeEventListener("focus", refresh);
+      removeEventListener("theoria-sync-change", refresh);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [save]);
 
   useEffect(() => {
     if (!draft) return;
@@ -1262,23 +1494,50 @@ export function StudioDraftWorkspace({
   useEffect(() => {
     if (!draft || draft.validation.state !== "unchecked") return;
     const timer = setTimeout(() => {
-      void execute("validate", draft).then((result) => {
-        if (result.status === "ok")
-          setDraft((value) => value && acceptValidation(value, result));
-        else if (result.status === "error")
-          setDraft(
-            (value) =>
-              value &&
-              withValidation(value, {
-                state: "invalid",
-                diagnostics: result.diagnostics,
-                checkedAt: new Date().toISOString(),
-              }),
-          );
-      });
+      void execute("validate", draft)
+        .then((result) => setDraft(withResult(draft, result)))
+        .catch(() => undefined);
     }, 700);
     return () => clearTimeout(timer);
   }, [draft, execute]);
+
+  const keepAsCopy = async () => {
+    if (!store || !draft) return;
+    const at = new Date().toISOString();
+    const { publication: _publication, ...rest } = draft;
+    void _publication;
+    try {
+      const copy: PackageDraft = {
+        ...rest,
+        id: asDraftId(crypto.randomUUID()),
+        title: `${draft.title} (this tab’s version)`,
+        createdAt: at,
+        updatedAt: at,
+      };
+      await store.drafts.put(copy);
+      saved.current = latest.current;
+      router.push(`/studio/${encodeURIComponent(copy.id)}`);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "The copy was not saved.",
+      );
+    }
+  };
+
+  const openStored = async () => {
+    const stored = migrateDraft(
+      await store?.drafts.get(draftId as PackageDraft["id"]),
+    );
+    if (!stored) {
+      setError("This draft was deleted. Keep this tab’s version as a copy.");
+      return;
+    }
+    saved.current = stored;
+    setDraft(stored);
+    setSourceDirty(false);
+    setConflict(false);
+    setSaveState("saved");
+  };
 
   const setEditor = (patch: Partial<PackageDraft["editor"]>) =>
     setDraft((value) =>
@@ -1299,6 +1558,7 @@ export function StudioDraftWorkspace({
       lessonId?: string | undefined;
       activityId?: string | undefined;
       questionId?: string | undefined;
+      blockId?: string | undefined;
     },
   ) => {
     if (!draft) return;
@@ -1320,6 +1580,7 @@ export function StudioDraftWorkspace({
           ...(selection?.questionId
             ? { selectedQuestionId: selection.questionId }
             : {}),
+          ...(selection?.blockId ? { selectedBlockId: selection.blockId } : {}),
         },
       });
     } catch (reason) {
@@ -1377,23 +1638,14 @@ export function StudioDraftWorkspace({
       );
       if (!discard) return;
       setSourceDirty(false);
-      if (activeFile) setSourceBuffer(fileText(activeFile));
     }
     setEditor({ section });
   };
 
   const validateNow = async () => {
     const result = await execute("validate", draft);
-    if (result.status === "ok") setDraft(acceptValidation(draft, result));
-    else if (result.status === "error")
-      setDraft(
-        withValidation(draft, {
-          state: "invalid",
-          diagnostics: result.diagnostics,
-          checkedAt: new Date().toISOString(),
-        }),
-      );
-    else setError(resultMessage(result));
+    setDraft(withResult(draft, result));
+    if (result.status === "unsupported") setError(resultMessage(result));
   };
 
   const claimDraft = () => {
@@ -1418,25 +1670,7 @@ export function StudioDraftWorkspace({
         },
       ],
     };
-    if (!store) {
-      setDraft(claimed);
-      return;
-    }
-    setSaveState("saving");
-    void store.drafts
-      .put(claimed)
-      .then(() => {
-        setDraft(claimed);
-        setSaveState("saved");
-      })
-      .catch((reason) => {
-        setSaveState("error");
-        setError(
-          reason instanceof Error
-            ? reason.message
-            : "The local draft could not be claimed.",
-        );
-      });
+    setDraft(claimed);
   };
 
   const compile = async (openPreview: boolean) => {
@@ -1491,22 +1725,42 @@ export function StudioDraftWorkspace({
       ...(draft.owner ? { owner: draft.owner } : {}),
       source: { type: "compilation", compilationId },
     });
-    setDraft({
-      ...acceptValidation(draft, result),
-      latestCompilationId: compilationId,
+    setDraft((value) => {
+      const next = withResult(draft, result)(value);
+      return next && { ...next, latestCompilationId: compilationId };
     });
     if (openPreview) setPreviewUrl(`/preview/${encodeURIComponent(localId)}`);
-    else download(record.compiledArtifact, `${slug(draft.title)}-compiled.zip`);
+    else saveFile(record.compiledArtifact, `${slug(draft.title)}-compiled.zip`);
   };
 
   const exportSource = async () => {
     const result = await execute("validate", draft);
-    if (result.status === "ok")
-      download(
-        new Blob([result.sourceArchive], { type: "application/zip" }),
-        `${slug(draft.title)}.mcf.zip`,
+    saveFile(
+      result.status === "ok"
+        ? new Blob([result.sourceArchive], { type: "application/zip" })
+        : draftArchive(draft),
+      `${slug(draft.title)}.mcf.zip`,
+    );
+    if (result.status !== "ok")
+      setError(
+        "The file was exported as it is. It still has errors, so other programs may refuse it.",
       );
-    else setError("Resolve validation errors before exporting source.");
+  };
+
+  const exportOlder = async () => {
+    setOlder(undefined);
+    const result = await execute("downlevel", draft);
+    if (result.status !== "ok" || !result.downlevel) {
+      if (result.status === "error") setDraft(withResult(draft, result));
+      setError(
+        `The 1.1 version could not be made. ${resultMessage(result)}`.trim(),
+      );
+      return;
+    }
+    setOlder({
+      file: filesArchive(result.downlevel.files),
+      report: result.downlevel.report,
+    });
   };
 
   const openDiagnostic = (path: string, line?: number) => {
@@ -1514,7 +1768,6 @@ export function StudioDraftWorkspace({
     if (!file || file.kind !== "text") return;
     if (sourceDirty && !confirm("Discard the unapplied source buffer?")) return;
     setSourcePath(path);
-    setSourceBuffer(fileText(file));
     setSourceDirty(false);
     setEditor({ section: "source", selectedPath: path });
     requestAnimationFrame(() => {
@@ -1545,7 +1798,11 @@ export function StudioDraftWorkspace({
           })),
         ),
       );
-      setDraft(next);
+      if (latest.current?.sourceFiles !== draft.sourceFiles)
+        throw new Error(
+          "The draft changed while the files were being read. Add them again.",
+        );
+      setDraft({ ...next, editor: latest.current.editor });
       setAssetMessage(
         `${selected.length} asset${selected.length === 1 ? "" : "s"} added without changing existing files.`,
       );
@@ -1560,13 +1817,16 @@ export function StudioDraftWorkspace({
     setAssetMessage(undefined);
     setError(undefined);
     try {
-      setDraft(
-        await replaceDraftAsset(draft, pkg, assetId, {
-          name: file.name,
-          type: file.type,
-          bytes: await file.arrayBuffer(),
-        }),
-      );
+      const next = await replaceDraftAsset(draft, pkg, assetId, {
+        name: file.name,
+        type: file.type,
+        bytes: await file.arrayBuffer(),
+      });
+      if (latest.current?.sourceFiles !== draft.sourceFiles)
+        throw new Error(
+          "The draft changed while the file was being read. Choose it again.",
+        );
+      setDraft({ ...next, editor: latest.current.editor });
       setAssetMessage(
         `Asset ${assetId} was replaced; its reference is unchanged.`,
       );
@@ -1589,7 +1849,7 @@ export function StudioDraftWorkspace({
         ) : null}
         <strong>{draft.title}</strong>
         <p>
-          {draft.kind} · MCF {draft.mcf}
+          {draft.kind} · MCF {mcfVersionName(draft.mcf)}
         </p>
         {pkg ? (
           <nav aria-label="Package content tree">
@@ -1725,6 +1985,7 @@ export function StudioDraftWorkspace({
             {(
               [
                 "content",
+                "figures",
                 "questions",
                 "assets",
                 "metadata",
@@ -1740,7 +2001,7 @@ export function StudioDraftWorkspace({
                 }
                 onClick={() => changeSection(section)}
               >
-                {section}
+                {host.panelNames?.[section] ?? section}
               </button>
             ))}
           </nav>
@@ -1785,34 +2046,73 @@ export function StudioDraftWorkspace({
             >
               Validate
             </Button>
+            {draft.mcf === mcfCandidate ? (
+              <Button
+                className="button-secondary"
+                onClick={() => void exportOlder()}
+              >
+                Export as MCF 1.1
+              </Button>
+            ) : null}
             <Button onClick={() => void exportSource()}>Export source</Button>
           </div>
         </header>
+        {conflict ? (
+          <div className="studio-error" role="alert">
+            <p>
+              <strong>This draft was changed somewhere else,</strong> in another
+              tab or by synchronization. Your changes here are not saved yet.
+            </p>
+            <div className="actions">
+              <Button onClick={() => void keepAsCopy()}>
+                Keep mine as a copy
+              </Button>
+              <Button
+                className="button-secondary"
+                onClick={() => void openStored()}
+              >
+                Discard mine and open the other
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {error ? (
           <p className="studio-error" role="alert">
             {error} <button onClick={() => setError(undefined)}>Dismiss</button>
           </p>
         ) : null}
+        {older ? (
+          <OlderReport
+            older={older}
+            onSave={() => {
+              saveFile(older.file, `${slug(draft.title)}-mcf-1.1.mcf.zip`);
+              setOlder(undefined);
+            }}
+            onClose={() => setOlder(undefined)}
+          />
+        ) : null}
         {draft.visualEditing !== "supported" &&
         !["source", "preview", "publish"].includes(draft.editor.section) ? (
           <section className="source-boundary">
-            <p className="section-label">Explicit round-trip boundary</p>
+            <p className="section-label">Imported course</p>
             <h2>
               {draft.visualEditing === "source-only"
-                ? "This package is source-only."
-                : "Imported source is preserved exactly."}
+                ? "This package can only be edited as source."
+                : "The files are still exactly as you imported them."}
             </h2>
             <p>
-              Visual regeneration can rewrite formatting and cannot represent
-              referenced question-bank objects. Nothing will be overwritten
-              until you explicitly continue.
+              The forms write the course files anew. Your text and questions
+              stay, but the layout and comments of the files can change, and
+              questions drawn from a question bank can’t be edited this way.
+              Nothing changes until you continue. Source edits the files as they
+              are.
             </p>
             {draft.visualEditing === "requires-regeneration" && pkg ? (
               <Button
                 onClick={() => {
                   if (
                     confirm(
-                      "Regenerate supported MCF files from the validated model? The original archive remains available for export.",
+                      "Write the course files anew so the forms can edit them? You can still export the original archive.",
                     )
                   )
                     setDraft(
@@ -1842,8 +2142,31 @@ export function StudioDraftWorkspace({
             activityId={activityId}
             onChange={visualChange}
           />
+        ) : draft.editor.section === "figures" && pkg ? (
+          pkg.mcf === mcfCandidate ? (
+            <Suspense fallback={<p role="status">Loading…</p>}>
+              <StudioFigures
+                draft={draft}
+                pkg={pkg}
+                lessonId={lessonId}
+                activityId={activityId}
+                onChange={visualChange}
+                onSelect={(selectedBlockId) => setEditor({ selectedBlockId })}
+              />
+            </Suspense>
+          ) : (
+            <CandidateChoice
+              onUpgrade={() =>
+                visualChange(
+                  upgradeToCandidate(pkg),
+                  "Use the MCF 1.2 candidate",
+                )
+              }
+            />
+          )
         ) : draft.editor.section === "questions" && pkg ? (
           <QuestionEditor
+            draft={draft}
             pkg={pkg}
             lessonId={lessonId}
             activityId={activityId}
@@ -2026,7 +2349,7 @@ export function StudioDraftWorkspace({
             <header>
               <div>
                 <p className="section-label">Direct MCF source</p>
-                <h2>{sourcePath}</h2>
+                <h2>{activeFile?.path}</h2>
               </div>
               <div className="actions">
                 <Status tone={sourceDirty ? "warning" : "positive"}>
@@ -2035,29 +2358,17 @@ export function StudioDraftWorkspace({
                 <Button
                   disabled={!sourceDirty}
                   onClick={() => {
+                    if (!activeFile) return;
                     const next = updateSourceText(
                       draft,
-                      sourcePath,
+                      activeFile.path,
                       sourceBuffer,
                     );
                     setDraft(next);
                     setSourceDirty(false);
-                    void execute("validate", next).then((result) => {
-                      if (result.status === "ok")
-                        setDraft(
-                          (value) => value && acceptValidation(value, result),
-                        );
-                      else if (result.status === "error")
-                        setDraft(
-                          (value) =>
-                            value &&
-                            withValidation(value, {
-                              state: "invalid",
-                              diagnostics: result.diagnostics,
-                              checkedAt: new Date().toISOString(),
-                            }),
-                        );
-                    });
+                    void execute("validate", next)
+                      .then((result) => setDraft(withResult(next, result)))
+                      .catch(() => undefined);
                   }}
                 >
                   Apply and validate
@@ -2068,7 +2379,7 @@ export function StudioDraftWorkspace({
               <textarea
                 id="source-editor"
                 spellCheck={false}
-                value={sourceBuffer}
+                value={sourceDirty ? sourceBuffer : fileText(activeFile)}
                 onChange={(event) => {
                   setSourceBuffer(event.target.value);
                   setSourceDirty(true);
@@ -2089,8 +2400,10 @@ export function StudioDraftWorkspace({
             onClaim={claimDraft}
             onPublished={async (result, validation) => {
               const at = new Date().toISOString();
-              const next = acceptValidation(draft, validation);
-              const publishedDraft: PackageDraft = {
+              // Editing can go on while the version is being published.
+              const value = latest.current ?? draft;
+              const next = withResult(draft, validation)(value) ?? value;
+              const published: PackageDraft = {
                 ...next,
                 publication: {
                   remotePackageId: result.packageId,
@@ -2110,9 +2423,15 @@ export function StudioDraftWorkspace({
                   },
                 ],
               };
-              await store?.drafts.put(publishedDraft);
-              setDraft(publishedDraft);
+              latest.current = published;
+              setDraft(published);
+              await save();
             }}
+          />
+        ) : draft.editor.section === "preview" && host.Preview ? (
+          <host.Preview
+            draft={draft}
+            inspect={() => execute("inspect", draft)}
           />
         ) : draft.editor.section === "preview" ? (
           <section className="studio-preview">

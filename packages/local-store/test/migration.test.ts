@@ -166,6 +166,104 @@ test("v4 to v6 adds durable sync stores without claiming or queuing local data",
   assert.equal((await store.sync.outbox()).length, 0);
 });
 
+test("two tabs that change one record at the same time both keep their change", async () => {
+  const factory = new IDBFactory();
+  const [first, second] = [
+    new IndexedDbLocalStore("two-tabs", factory),
+    new IndexedDbLocalStore("two-tabs", factory),
+  ];
+  const id = packageId("shared");
+  const add = (store: IndexedDbLocalStore, name: string) =>
+    store.progress.update(id, (stored) => ({
+      ...((stored ?? { packageId: id }) as LearnerProgress),
+      viewedActivities: { ...stored?.viewedActivities, [name]: true },
+    }));
+  await Promise.all([
+    add(first, "one"),
+    add(second, "two"),
+    add(first, "three"),
+  ]);
+  assert.deepEqual((await first.progress.get(id))?.viewedActivities, {
+    one: true,
+    two: true,
+    three: true,
+  });
+  const [left, right] = await Promise.all([
+    first.sync.settings(),
+    second.sync.settings(),
+  ]);
+  assert.equal(left.deviceId, right.deviceId);
+});
+
+test("a change that throws leaves the record alone", async () => {
+  const store = new IndexedDbLocalStore("throwing", new IDBFactory());
+  const id = packageId("kept");
+  await store.progress.put({ packageId: id, revision: 1 } as LearnerProgress);
+  await assert.rejects(
+    store.progress.update(id, () => {
+      throw new Error("no");
+    }),
+    /no/,
+  );
+  assert.equal((await store.progress.get(id))?.revision, 1);
+});
+
+test("an upgrade or a deletion elsewhere isn't blocked by an open store", async () => {
+  const factory = new IDBFactory();
+  const store = new IndexedDbLocalStore("upgrade", factory);
+  await store.progress.list();
+  await new Promise<void>((resolve, reject) => {
+    const request = factory.deleteDatabase("upgrade");
+    request.onsuccess = () => resolve();
+    request.onblocked = () => reject(new Error("blocked"));
+  });
+  assert.deepEqual(await store.progress.list(), []);
+});
+
+test("a draft that changed in another tab is not overwritten", async () => {
+  const store = new IndexedDbLocalStore("draft-tabs", new IDBFactory());
+  const draft = (updatedAt: string, revision: number) =>
+    ({ id: "draft", updatedAt, revision }) as unknown as PackageDraft;
+  const opened = draft("2026-01-01T00:00:00.000Z", 1);
+  await store.drafts.put(opened);
+  const mine = draft("2026-01-01T00:00:01.000Z", 2);
+  const theirs = draft("2026-01-01T00:00:02.000Z", 2);
+  assert.equal(await store.drafts.putIfUnchanged(theirs, opened), true);
+  assert.equal(await store.drafts.putIfUnchanged(mine, opened), false);
+  assert.deepEqual(await store.drafts.get(opened.id), theirs);
+  await store.drafts.delete(opened.id);
+  assert.equal(await store.drafts.putIfUnchanged(mine, theirs), false);
+  assert.equal(await store.drafts.get(opened.id), undefined);
+});
+
+test("clearing leaves nothing of anyone behind", async () => {
+  const store = new IndexedDbLocalStore("clearing", new IDBFactory());
+  const device = (await store.sync.settings()).deviceId;
+  await store.sync.configure({ enabled: true, userId: "someone" });
+  await store.progress.put({
+    packageId: packageId("mine"),
+    revision: 1,
+  } as LearnerProgress);
+  await store.drafts.put({
+    id: "draft",
+    revision: 1,
+  } as unknown as PackageDraft);
+  await store.credentials.put({
+    providerId: OPENROUTER_PROVIDER_ID,
+    secret: "sk-or-v1-fake-test-credential",
+    createdAt: "2026-08-14T00:00:00.000Z",
+    updatedAt: "2026-08-14T00:00:00.000Z",
+  });
+  await store.clear();
+  assert.equal(await store.credentials.get(OPENROUTER_PROVIDER_ID), undefined);
+  assert.deepEqual(await store.progress.list(), []);
+  assert.deepEqual(await store.drafts.list(), []);
+  const settings = await store.sync.settings();
+  assert.equal(settings.enabled, false);
+  assert.equal(settings.userId, undefined);
+  assert.notEqual(settings.deviceId, device);
+});
+
 test("provider credentials persist on this device and remain outside account sync", async () => {
   const factory = new IDBFactory();
   const name = "provider-credential-test";

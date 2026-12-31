@@ -1,5 +1,6 @@
 "use client";
 
+import { IndexedDbLocalStore } from "@theoria/local-store";
 import { Button, Field, LinkButton, Notice, Status } from "@theoria/ui";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -122,6 +123,40 @@ export function AccountSettings() {
           }}
         >
           Sign out
+        </Button>
+        <p>
+          Signing out leaves your courses, answers and drafts in this browser.
+          On a computer you share, remove them too. Close other tabs with
+          Theoria first.
+        </p>
+        <Button
+          className="button-secondary"
+          disabled={busy}
+          onClick={() => {
+            if (
+              !confirm(
+                "Sign out and delete all courses, answers, notes and drafts in this browser? What was not synchronized or saved in a backup is gone for good.",
+              )
+            )
+              return;
+            setBusy(true);
+            setError(undefined);
+            void platform.authentication
+              .signOut()
+              .then(() => new IndexedDbLocalStore().clear())
+              // A fresh page: nothing of the old one is still in memory.
+              .then(() => location.replace("/"))
+              .catch((reason: unknown) => {
+                setError(
+                  reason instanceof Error
+                    ? reason.message
+                    : "This browser could not be emptied.",
+                );
+                setBusy(false);
+              });
+          }}
+        >
+          Sign out and empty this browser
         </Button>
       </section>
       <Notice title="Synchronization requires consent">

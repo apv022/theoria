@@ -40,7 +40,7 @@ test("rejects an MCF 1.0 package before compilation", async ({ page }) => {
   await expect(
     page.getByRole("paragraph").filter({
       hasText:
-        "MCF 1.0 is no longer supported. Theoria currently supports MCF 1.1.",
+        "MCF 1.0 is no longer supported. Theoria currently supports MCF 1.1 and the 1.2 candidate.",
     }),
   ).toBeVisible();
   await expect(

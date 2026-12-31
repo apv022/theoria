@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" class="ui" data-ui-icons="/icons.svg">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <!-- Sol on Android draws the page under the system bars and says how large they are (app.css, --sol-inset-*). -->
+    <meta name="sol-insets" content="css" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Theoria</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <script src="/boot.js"></script>
+    <script type="module" src="/src/main.tsx"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript
+      >Theoria needs JavaScript. Everything also works in a terminal: sol do
+      --help theoria</noscript
+    >
+  </body>
+</html>

@@ -119,6 +119,11 @@ const visiblePackage = (value, user) =>
     value.visibility === "unlisted" ||
     value.owner_id === user?.id);
 
+/** What a list from the API holds: an unlisted package has to be asked for by its address. */
+const listedPackage = (value, user) =>
+  visiblePackage(value, user) &&
+  (value.visibility !== "unlisted" || value.owner_id === user?.id);
+
 const repositoryRow = (packageValue, version, profile, totalCount) => ({
   package_id: packageValue.id,
   owner_id: packageValue.owner_id,
@@ -620,7 +625,39 @@ const server = createServer(async (request, response) => {
     return restResult(
       request,
       response,
-      visiblePackage(value, user) ? value : undefined,
+      listedPackage(value, user) ? value : undefined,
+    );
+  }
+  if (
+    url.pathname === "/rest/v1/rpc/package_by_address" &&
+    request.method === "POST"
+  ) {
+    const value = await body(request);
+    const user = authUser(request);
+    const found = [...packages.values()].find(
+      (candidate) =>
+        candidate.id === value.requested_id ||
+        candidate.slug === value.requested_slug,
+    );
+    return json(response, 200, visiblePackage(found, user) ? [found] : []);
+  }
+  if (
+    url.pathname === "/rest/v1/rpc/package_versions_by_address" &&
+    request.method === "POST"
+  ) {
+    const value = await body(request);
+    const user = authUser(request);
+    const id = value.requested_package_id;
+    return json(
+      response,
+      200,
+      visiblePackage(packages.get(id), user)
+        ? [...packageVersions.values()]
+            .filter((candidate) => candidate.package_id === id)
+            .sort((left, right) =>
+              right.published_at.localeCompare(left.published_at),
+            )
+        : [],
     );
   }
   if (
@@ -815,7 +852,7 @@ const server = createServer(async (request, response) => {
     const user = authUser(request);
     const packageId = url.searchParams.get("package_id")?.replace(/^eq\./, "");
     const parent = packageId ? packages.get(packageId) : undefined;
-    const values = visiblePackage(parent, user)
+    const values = listedPackage(parent, user)
       ? [...packageVersions.values()]
           .filter((candidate) => candidate.package_id === packageId)
           .sort((left, right) =>
@@ -1405,11 +1442,15 @@ const server = createServer(async (request, response) => {
 
 server.listen(55431, "127.0.0.1");
 
-const child = spawn("corepack", ["pnpm", "--filter", "@theoria/web", "start"], {
-  cwd: process.cwd(),
-  env: process.env,
-  stdio: "inherit",
-});
+const child = spawn(
+  "corepack",
+  ["pnpm", "--filter", "@theoria/web", "start", "-H", "127.0.0.1"],
+  {
+    cwd: process.cwd(),
+    env: process.env,
+    stdio: "inherit",
+  },
+);
 
 const close = (signal) => {
   child.kill(signal);

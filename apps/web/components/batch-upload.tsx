@@ -210,6 +210,10 @@ export function BatchUpload() {
     try {
       const repository = ownedRepository(item, repositories);
       const manifest = item.result.summary.manifest;
+      if (manifest.mcf !== "1.1")
+        throw new Error(
+          "The public repository doesn’t take MCF 1.2 courses yet. Export the course as MCF 1.1 in Studio to publish it.",
+        );
       if (
         repository?.versions.some(
           (version) => version.version === manifest.version,

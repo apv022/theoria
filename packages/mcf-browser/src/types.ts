@@ -7,8 +7,21 @@ import type {
 } from "@theoria/package-model";
 import type { McfPackage } from "mcf-npm/model";
 
-/** A package that has passed Theoria's MCF 1.1 version gate. */
-export type ReaderPackage = McfPackage & { readonly mcf: "1.1" };
+/** A package that has passed Theoria's version gate. */
+export type ReaderPackage = McfPackage & { readonly mcf: McfVersion };
+
+/** Rows of the datasets that a figure reads from files, by dataset id. */
+export type FigureRows = Readonly<
+  Record<string, readonly (readonly (number | null)[])[]>
+>;
+
+/** What a package loses when it is written as MCF 1.1. */
+export interface DownlevelLoss {
+  readonly file: string;
+  readonly object: string;
+  readonly type: string;
+  readonly lost: string;
+}
 
 export type BrowserEngineState =
   | { readonly status: "uninitialized" }
@@ -20,7 +33,12 @@ export type BrowserEngineState =
   | { readonly status: "unsupported"; readonly reason: string }
   | { readonly status: "fatal"; readonly message: string };
 
-export type EngineOperation = "inspect" | "validate" | "compile";
+export type EngineOperation =
+  | "inspect"
+  | "validate"
+  | "compile"
+  /** Writes a 1.2 candidate package as MCF 1.1. */
+  | "downlevel";
 
 export interface EngineProgress {
   readonly requestId: string;
@@ -84,6 +102,11 @@ export type EngineResult =
       readonly diagnostics: readonly ValidationDiagnostic[];
       readonly sourceArchive: ArrayBuffer;
       readonly compiledArtifact?: ArrayBuffer;
+      /** For "downlevel": the files of the 1.1 package, and what it lost. */
+      readonly downlevel?: {
+        readonly files: readonly SerializedFile[];
+        readonly report: readonly DownlevelLoss[];
+      };
     }
   | {
       readonly requestId: string;

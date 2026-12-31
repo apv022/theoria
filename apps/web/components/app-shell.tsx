@@ -12,10 +12,18 @@ import { ThemeControl } from "./theme-control";
 const sidebarStorageKey = "theoria-sidebar-collapsed";
 
 const navigation = [
-  { href: "/", label: "Home", icon: "⌂" },
-  { href: "/explore", label: "Explore", icon: "⌕" },
-  { href: "/library", label: "Learn", icon: "▤" },
-  { href: "/studio", label: "Create", icon: "✦" },
+  { href: "/", label: "Home", icon: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z" },
+  {
+    href: "/explore",
+    label: "Explore",
+    icon: "M20 20l-5-5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
+  },
+  {
+    href: "/library",
+    label: "Learn",
+    icon: "M3 4v16M8 4v16M13 4v16M17 5l4 15",
+  },
+  { href: "/studio", label: "Create", icon: "M12 5v14M5 12h14" },
 ] as const;
 
 const isActive = (pathname: string, href: string) => {
@@ -164,7 +172,18 @@ export function AppShell({
               onClick={() => closeDrawer()}
             >
               <span className="app-nav-icon" aria-hidden="true">
-                {item.icon}
+                <svg
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d={item.icon} />
+                </svg>
               </span>
               <span className="app-nav-label">{item.label}</span>
             </Link>

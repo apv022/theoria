@@ -70,6 +70,27 @@ const extension = (name: string): string => {
   return index < 0 ? "" : name.slice(index).toLowerCase();
 };
 
+const xmlEntities: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+/** The text a browser sees: entities resolved, and without the breaks it drops from addresses. */
+const browserText = (source: string): string =>
+  source
+    .replace(
+      /&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos));?/gi,
+      (all, hex?: string, decimal?: string, name?: string) => {
+        if (name) return xmlEntities[name.toLowerCase()]!;
+        const code = parseInt(hex ?? decimal!, hex ? 16 : 10);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+      },
+    )
+    .replace(/[\t\n\r]/g, " ");
+
 const assertSafeSvg = (name: string, bytes: Uint8Array): void => {
   let source: string;
   try {
@@ -80,11 +101,16 @@ const assertSafeSvg = (name: string, bytes: Uint8Array): void => {
       `${name} is not valid UTF-8 SVG.`,
     );
   }
+  const seen = browserText(source);
   if (
-    /<\s*(?:script|foreignObject|iframe|object|embed)\b/i.test(source) ||
-    /\bon[a-z]+\s*=/i.test(source) ||
-    /\b(?:href|src)\s*=\s*["']?\s*(?:javascript:|data:text\/html)/i.test(
+    // An element can have a namespace prefix, as in <svg:script>.
+    /<\s*(?:[\w.-]+:)?(?:script|foreignObject|iframe|object|embed|handler|listener)\b/i.test(
       source,
+    ) ||
+    /\bon[a-z]+\s*=/i.test(source) ||
+    // In any attribute: an animation can also put an address into a link.
+    /=\s*["'][^"']*(?:j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:|data\s*:\s*text\/html)/i.test(
+      seen,
     ) ||
     /<!DOCTYPE|<!ENTITY/i.test(source)
   ) {
@@ -97,6 +123,7 @@ const assertSafeSvg = (name: string, bytes: Uint8Array): void => {
 
 interface CentralEntry {
   readonly name: string;
+  readonly crc: number;
   readonly compressed: number;
   readonly uncompressed: number;
   readonly mode: number;
@@ -184,6 +211,7 @@ function centralEntries(bytes: Uint8Array): readonly CentralEntry[] {
     }
     entries.push({
       name,
+      crc: view.getUint32(cursor + 16, true),
       compressed,
       uncompressed,
       mode: external >>> 16,
@@ -193,6 +221,20 @@ function centralEntries(bytes: Uint8Array): readonly CentralEntry[] {
   }
   return entries;
 }
+
+const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit++)
+    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value;
+});
+
+const crc32 = (bytes: Uint8Array): number => {
+  let value = 0xffffffff;
+  for (const byte of bytes)
+    value = crcTable[(value ^ byte) & 0xff]! ^ (value >>> 8);
+  return (value ^ 0xffffffff) >>> 0;
+};
 
 export function extractSafeArchive(bytes: Uint8Array): readonly VirtualFile[] {
   const entries = centralEntries(bytes);
@@ -233,6 +275,20 @@ export function extractSafeArchive(bytes: Uint8Array): readonly VirtualFile[] {
       (error as Error).message,
     );
   }
+  // The unpacker doesn't compare checksums, so a damaged download would open with garbled text.
+  for (const entry of entries) {
+    const data = entry.directory ? undefined : expanded[entry.name];
+    if (
+      !entry.directory &&
+      (!data ||
+        data.byteLength !== entry.uncompressed ||
+        crc32(data) !== entry.crc)
+    )
+      throw new ArchiveSecurityError(
+        "MCF_ARCHIVE_INVALID",
+        `The archive is damaged: ${entry.name} doesn’t match its checksum.`,
+      );
+  }
   const files = Object.entries(expanded)
     .filter(([name]) => !name.endsWith("/"))
     .map(([path, data]) => {
@@ -246,6 +302,21 @@ export function extractSafeArchive(bytes: Uint8Array): readonly VirtualFile[] {
     );
   }
   return files;
+}
+
+/** One file out of an archive that was checked before, without unpacking the rest. */
+export function extractArchiveFile(
+  bytes: Uint8Array,
+  path: string,
+): Uint8Array | undefined {
+  try {
+    return unzipSync(bytes, {
+      filter: (file) =>
+        file.name === path && file.originalSize <= ARCHIVE_LIMITS.entryBytes,
+    })[path];
+  } catch {
+    return undefined;
+  }
 }
 
 export function normalizeDirectoryFiles(

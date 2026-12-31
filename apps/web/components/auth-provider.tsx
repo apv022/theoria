@@ -77,6 +77,37 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     };
   }, [platform]);
 
+  // The page was opened while the network was away: ask again when it is back, without a reload.
+  useEffect(() => {
+    if (event !== "unavailable") return;
+    let active = true;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = () => {
+      failures += 1;
+      clearTimeout(timer);
+      timer = setTimeout(() => void ask(), syncRetryDelay(failures));
+    };
+    const ask = async () => {
+      try {
+        const next = await platform.authentication.currentIdentity();
+        if (!active) return;
+        setIdentity(next);
+        setEvent(next ? "signed-in" : "signed-out");
+      } catch {
+        if (active) wait();
+      }
+    };
+    const reconnected = () => void ask();
+    wait();
+    addEventListener("online", reconnected);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      removeEventListener("online", reconnected);
+    };
+  }, [event, platform]);
+
   useEffect(() => {
     if (!localStore) return;
     let active = true;
@@ -84,6 +115,8 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     let rerun = false;
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // A run stops between two records when someone signs out or in.
+    const stop = new AbortController();
     const engine = new TheoriaSyncEngine(localStore.sync, platform.sync);
     const schedule = (delay = 350) => {
       if (!active) return;
@@ -125,9 +158,13 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
         setIdentity(activeIdentity);
         setEvent("signed-in");
       }
+      // This browser synchronizes with another account. Its data must not end up in this one.
+      if (settings.userId !== activeIdentity.id) return;
       running = true;
       try {
-        const result = await engine.syncNow();
+        const result = await engine.syncNow(activeIdentity.id, {
+          signal: stop.signal,
+        });
         failures = result.failed ? failures + 1 : 0;
         schedule(result.failed ? syncRetryDelay(failures) : SYNC_IDLE_INTERVAL);
       } catch {
@@ -152,6 +189,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     schedule();
     return () => {
       active = false;
+      stop.abort();
       if (timer) clearTimeout(timer);
       removeEventListener("online", reconnected);
       removeEventListener("theoria-sync-change", changed);

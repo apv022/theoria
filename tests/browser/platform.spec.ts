@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const sizes = [
   { width: 320, height: 568 },
@@ -60,7 +60,7 @@ test("theme selection persists across reloads", async ({ page }) => {
     .poll(() =>
       page.evaluate(() => getComputedStyle(document.body).backgroundColor),
     )
-    .toBe("rgb(16, 20, 17)");
+    .toBe("rgb(19, 24, 23)");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(theme).toHaveAttribute("aria-label", /switch to light mode/);
@@ -141,6 +141,56 @@ test("visited Library app shell reopens offline without touching local data", as
   } finally {
     await context.setOffline(false);
   }
+});
+
+const cacheNames = (page: Page) => page.evaluate(() => caches.keys());
+
+test("a new build takes over alone, and asks while another tab is open", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/library");
+  await page.evaluate(async () => navigator.serviceWorker.ready);
+  const [build] = await cacheNames(page);
+  /** Puts another build's worker in charge, as after an update or a rollback. */
+  const otherBuild = () =>
+    page.evaluate(async () => {
+      const changed = new Promise((resolve) =>
+        navigator.serviceWorker.addEventListener("controllerchange", resolve, {
+          once: true,
+        }),
+      );
+      const registration =
+        await navigator.serviceWorker.register("/sw.js?v=other");
+      const worker = registration.installing ?? registration.waiting;
+      const skip = () => worker?.postMessage({ type: "SKIP_WAITING" });
+      worker?.addEventListener("statechange", () => {
+        if (worker.state === "installed") skip();
+      });
+      if (worker?.state === "installed") skip();
+      await changed;
+    });
+  await otherBuild();
+  await expect(
+    page.getByText("Theoria was updated in another tab."),
+  ).toBeVisible();
+  await expect.poll(() => cacheNames(page)).toEqual(["theoria-other"]);
+
+  await page.reload();
+  await expect.poll(() => cacheNames(page)).toEqual([build]);
+  await expect(page.locator(".update-banner")).toHaveCount(0);
+
+  await otherBuild();
+  const second = await context.newPage();
+  await second.goto("/library");
+  await expect(
+    second.getByText("An application update is ready"),
+  ).toBeVisible();
+  await Promise.all([
+    second.waitForEvent("load"),
+    second.getByRole("button", { name: "Update now" }).click(),
+  ]);
+  await expect.poll(() => cacheNames(second)).toEqual([build]);
 });
 
 test("global surfaces fit all required mobile viewports", async ({ page }) => {

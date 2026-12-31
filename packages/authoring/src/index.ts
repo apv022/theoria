@@ -4,7 +4,10 @@ import type {
   ReaderPackage,
   SerializedFile,
 } from "@theoria/mcf-browser";
-import { normalizeDirectoryFiles } from "@theoria/mcf-browser";
+import {
+  createDeterministicArchive,
+  normalizeDirectoryFiles,
+} from "@theoria/mcf-browser";
 import {
   draftId,
   packageId,
@@ -15,6 +18,18 @@ import {
   type ValidationSummary,
 } from "@theoria/package-model";
 import { Scalar, stringify } from "yaml";
+import {
+  blockSource,
+  fenced,
+  questionIds,
+  firstCheck,
+  withFreshIds,
+  type Block,
+  type Figure,
+} from "./blocks";
+
+export * from "./blocks";
+export * from "./templates";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -38,6 +53,23 @@ export const draftInput = (draft: PackageDraft): PackageInput => ({
     bytes: cloneBuffer(file.bytes),
   })),
 });
+
+/** The files of a draft as a ZIP, also when they have errors: work must be able to leave the browser. */
+export const draftArchive = (draft: PackageDraft): Blob =>
+  filesArchive(draft.sourceFiles);
+
+export const filesArchive = (files: readonly SerializedFile[]): Blob =>
+  new Blob(
+    [
+      createDeterministicArchive(
+        files.map((file) => ({
+          path: file.path,
+          bytes: new Uint8Array(file.bytes),
+        })),
+      ).slice(),
+    ],
+    { type: "application/zip" },
+  );
 
 export const fileText = (file: DraftSourceFile): string =>
   decoder.decode(file.bytes);
@@ -289,7 +321,15 @@ const richQuestion = (
   // stable canonical order, this preserves `|+` trailing newlines inside an
   // mcf-question fence (the fence itself is intentionally trimmed by MCF).
   const ordered: Record<string, unknown> = {};
-  for (const key of ["id", "type", "prompt", "hint", "explanation"])
+  for (const key of [
+    "id",
+    "type",
+    "prompt",
+    "hint",
+    "explanation",
+    "starter",
+    "solution",
+  ])
     if (key in copy) ordered[key] = copy[key];
   for (const [key, value] of Object.entries(copy))
     if (!(key in ordered)) ordered[key] = value;
@@ -378,6 +418,59 @@ const relative = (from: string, target: string): string => {
   return [...left.map(() => ".."), ...right].join("/");
 };
 
+const partMarker =
+  /^<div data-mcf-(question|figure|steps)="([a-z][a-z0-9._-]*)"><\/div>$/;
+
+/**
+ * An activity's text with its questions, figures and worked examples back where they were written.
+ * The parser leaves a marker line in the place of each; one without a marker comes last.
+ */
+const activityBody = (activity: Record<string, unknown>): string => {
+  const waiting = new Map<string, () => string>();
+  for (const question of (activity.questions ?? []) as Record<
+    string,
+    unknown
+  >[])
+    waiting.set(`question ${String(question.id)}`, () =>
+      fenced("question", yaml(without(question, ["source_reference"]))),
+    );
+  for (const block of (activity.blocks ?? []) as readonly Block[])
+    if (block.kind === "figure")
+      waiting.set(`figure ${block.figure.id}`, () =>
+        fenced("figure", blockSource(block.figure)),
+      );
+    else if (block.kind === "steps")
+      waiting.set(`steps ${block.steps.id}`, () =>
+        fenced("steps", blockSource(block.steps)),
+      );
+  const parts: string[] = [];
+  let lines: string[] = [];
+  const flush = () => {
+    const text = lines
+      .join("\n")
+      .replace(/^(?:[ \t]*\n)+/, "")
+      .trimEnd();
+    if (text) parts.push(text);
+    lines = [];
+  };
+  for (const line of String(activity.content ?? "").split("\n")) {
+    const marker = partMarker.exec(line.trimEnd());
+    if (!marker) {
+      lines.push(line);
+      continue;
+    }
+    flush();
+    // A marker without its part is what a deleted question or figure leaves behind.
+    const key = `${marker[1]} ${marker[2]}`;
+    const source = waiting.get(key);
+    if (source) parts.push(source());
+    waiting.delete(key);
+  }
+  flush();
+  waiting.forEach((source) => parts.push(source()));
+  return parts.join("\n\n");
+};
+
 const lessonSource = (
   lesson: Record<string, unknown> & {
     activities: readonly Record<string, unknown>[];
@@ -385,26 +478,13 @@ const lessonSource = (
 ): string => {
   const front = without(lesson, ["activities", "source"]);
   const activities = lesson.activities.map((activity) => {
-    const questions = (activity.questions ?? []) as readonly Record<
-      string,
-      unknown
-    >[];
     const metadata = without(activity, [
       "content",
       "questions",
       "question_references",
+      "blocks",
     ]);
-    const questionSource = questions
-      .map(
-        (question) =>
-          `\n\n\`\`\`mcf-question\n${yaml(
-            without(question, ["source_reference"]),
-          )}\n\`\`\``,
-      )
-      .join("");
-    return `:::mcf-activity\n${yaml(metadata)}\n:::\n\n${String(
-      activity.content ?? "",
-    ).trimEnd()}${questionSource}\n\n:::mcf-end`;
+    return `:::mcf-activity\n${yaml(metadata)}\n:::\n\n${activityBody(activity)}\n\n:::mcf-end`;
   });
   return `---\n${yaml(front)}\n---\n\n${activities.join("\n\n")}\n`;
 };
@@ -1131,11 +1211,11 @@ export function duplicateActivity(
     `${activity.id}-copy`,
     lesson!.activities.map((item) => item.id),
   );
-  const copy = {
+  const copy = withFreshIds(lesson!, {
     ...structuredClone(activity),
     id,
     title: `${activity.title ?? activity.type} copy`,
-  };
+  });
   return {
     package: updateLesson(pkg, lessonId, (value) => ({
       ...value,
@@ -1167,6 +1247,8 @@ export function moveActivity(
 export function newQuestion(
   type: AuthoringQuestionType,
   existing: readonly string[],
+  /** For a question that needs a figure. */
+  figure?: Figure,
 ): AuthoringQuestion {
   const id = uniqueId(`${type}-question`, existing);
   const common = {
@@ -1230,6 +1312,61 @@ export function newQuestion(
       answer: ["first", "second"],
       scoring: "partial",
     } as AuthoringQuestion;
+  if (type === "expression")
+    return {
+      ...common,
+      prompt: "Differentiate $x^2$.",
+      answer: "2*x",
+      variables: [{ id: "x", minimum: -5, maximum: 5 }],
+    };
+  if (type === "matrix")
+    return {
+      ...common,
+      prompt: "Fill in the matrix.",
+      answer: [
+        [1, 0],
+        [0, 1],
+      ],
+      scoring: "partial",
+    };
+  if (type === "manipulative") {
+    if (!figure) throw new Error("Add a figure to this lesson first.");
+    return {
+      ...common,
+      prompt: "Set the figure so that …",
+      figure: figure.id,
+      ...firstCheck(figure),
+    };
+  }
+  if (type === "observation")
+    return {
+      ...common,
+      prompt: "Record what you see.",
+      ...(figure ? { figure: figure.id } : {}),
+      columns: [
+        ...(figure?.parameters ?? [])
+          .filter((item) => item.type === undefined || item.type === "number")
+          .slice(0, 2)
+          .map((item) => ({
+            id: slug(item.id),
+            label: item.label,
+            ...(typeof item.unit === "string" ? { unit: item.unit } : {}),
+            expression: item.id,
+          })),
+        { id: "note", label: "What you see", type: "text" as const },
+      ],
+      minimum_rows: 3,
+      evaluation: "completion",
+    };
+  if (type === "code")
+    return {
+      ...common,
+      prompt: "Write a function that doubles a number.",
+      language: "python",
+      starter: "def double(x):\n    pass\n",
+      tests: [{ input: "double(2)", expected: "4" }],
+      evaluation: "manual",
+    };
   return {
     ...common,
     evaluation: type === "essay" ? "manual" : "completion",
@@ -1257,14 +1394,12 @@ export function addQuestion(
   lessonId: string,
   activityId: string,
   type: AuthoringQuestionType,
+  figure?: Figure,
 ): { readonly package: ReaderPackage; readonly questionId: string } {
   const lesson = authoringLessons(pkg).find((item) => item.id === lessonId);
   const activity = lesson?.activities.find((item) => item.id === activityId);
   if (!activity) throw new Error("Select an activity first.");
-  const question = newQuestion(
-    type,
-    activity.questions.map((item) => item.id),
-  );
+  const question = newQuestion(type, questionIds(lesson), figure);
   return {
     package: updateActivity(pkg, lessonId, activityId, (value) => ({
       ...value,

@@ -5,6 +5,7 @@ import { OfflineRegistration } from "../components/offline-registration";
 import { Onboarding } from "../components/onboarding";
 import "katex/dist/katex.min.css";
 import "./globals.css";
+import "./study.css";
 
 export const metadata: Metadata = {
   title: { default: "Theoria", template: "%s · Theoria" },

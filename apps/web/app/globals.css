@@ -1307,7 +1307,7 @@ h3 {
 .corrupt-record {
   padding: 0.8rem;
   color: var(--danger) !important;
-  background: #f9e8e3;
+  background: var(--danger-surface);
   text-transform: none !important;
 }
 .reader-loading,
@@ -4407,7 +4407,7 @@ progress::-moz-progress-bar {
   .studio-home,
   .compiler-workspace,
   .org-page {
-    width: min(100% - 0.75rem, 78rem);
+    width: min(100% - 1.5rem, 78rem);
   }
   .library-card,
   .auth-card,
@@ -5288,6 +5288,8 @@ progress::-moz-progress-bar {
     transition-property: transform;
     visibility: visible;
     transform: translateX(0);
+    /* Visible from the first frame, so that the first link can take the focus. */
+    transition: transform 180ms ease;
   }
 
   .app-sidebar-collapse {
@@ -5649,4 +5651,961 @@ progress::-moz-progress-bar {
   .batch-publish-controls .actions {
     display: grid;
   }
+}
+
+/* Reader: places, study mode, search, bookmarks and reviews */
+.reader-course-nav {
+  top: var(--app-header-height);
+}
+.reader-activity,
+.reader-question,
+.reader-lesson > header h1 {
+  scroll-margin-top: calc(var(--app-header-height) + 1rem);
+}
+.reader-activity:focus,
+.reader-question:focus,
+.reader-lesson > header h1:focus {
+  outline: none;
+}
+.reader-activity:focus-visible,
+.reader-question:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+.activity-heading h2 {
+  margin: 0;
+  font: clamp(1.6rem, 5vw, 2.5rem) / 1.1 var(--display);
+}
+.activity-heading p {
+  margin: 0 0 0.4rem;
+}
+.activity-heading {
+  margin-bottom: 1rem;
+}
+.activity-heading > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.activity-tools,
+.lesson-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.lesson-tools .chapter-label {
+  margin: 0 auto 0 0;
+}
+.bookmark-button,
+.study-button {
+  display: inline-flex;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.4rem 0.7rem;
+  color: var(--ink);
+  background: transparent;
+  font: 600 0.8rem var(--sans);
+  cursor: pointer;
+}
+.bookmark-button:hover,
+.study-button:hover {
+  border-color: var(--accent);
+}
+.bookmark-button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+progress.reader-progress-bar {
+  display: block;
+  width: 100%;
+  height: 0.4rem;
+  margin: 0.9rem 0;
+  border: 0;
+  border-radius: 1rem;
+  overflow: hidden;
+  appearance: none;
+  background: var(--line);
+}
+progress.reader-progress-bar::-webkit-progress-bar {
+  background: var(--line);
+}
+progress.reader-progress-bar::-webkit-progress-value {
+  background: var(--sage);
+}
+progress.reader-progress-bar::-moz-progress-bar {
+  background: var(--sage);
+}
+.reader-package-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.reader-package-status .reader-exit-link {
+  margin-top: 0;
+}
+.course-search {
+  display: block;
+  margin-top: 1.5rem;
+}
+.course-search label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.course-search input {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.7rem;
+  color: var(--ink);
+  background: var(--control);
+  font: 1rem var(--sans);
+}
+.course-search-results,
+.course-bookmarks ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.course-search-results {
+  max-height: 22rem;
+  overflow-y: auto;
+}
+.reader-outline-nav .course-search-results button,
+.reader-outline-nav .course-bookmarks button {
+  display: grid;
+  width: 100%;
+  gap: 0.15rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.7rem;
+  color: var(--ink);
+  background: var(--surface);
+  text-align: left;
+  font: 0.85rem/1.4 var(--sans);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.reader-outline-nav .course-search-results button:hover,
+.reader-outline-nav .course-bookmarks button:hover {
+  border-color: var(--accent);
+}
+.course-search-results small,
+.course-bookmarks small,
+.course-search-empty {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.course-search-results mark {
+  color: inherit;
+  background: var(--sage-soft);
+  font-weight: 700;
+}
+.course-bookmarks {
+  margin-top: 1rem;
+}
+.course-bookmarks summary {
+  min-height: 2.75rem;
+  align-content: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.reader-course-nav nav {
+  margin-top: 1.5rem;
+}
+
+.question-number {
+  margin: 0 0 0.4rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.reader-question > div .reader-rich > :first-child {
+  margin-top: 0;
+}
+.reader-question + .reader-rich > :first-child {
+  margin-top: 0;
+}
+.reader-rich :is(h3, h4, h5, h6) {
+  font-family: var(--display);
+  line-height: 1.2;
+}
+.reader-rich h3 {
+  margin-top: 2.2rem;
+  font-size: 1.6rem;
+}
+.reader-rich h4 {
+  font-size: 1.35rem;
+}
+.reader-rich h5 {
+  font-size: 1.15rem;
+}
+.reader-rich h6 {
+  font-size: 1rem;
+}
+.reader-rich .table-scroll {
+  max-width: 100%;
+  margin: 1.2rem 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.reader-rich .table-scroll table {
+  margin: 0;
+  overflow-wrap: normal;
+}
+.reader-rich .table-scroll :is(th, td) {
+  min-width: 6rem;
+}
+.reader-rich .katex-display {
+  padding: 0.35rem 0;
+  overflow-y: hidden;
+}
+/* A long formula in a sentence scrolls in its own box instead of pushing the page sideways. */
+.reader-rich .katex {
+  /* Holds the hidden MathML copy, which is positioned and would widen the page. */
+  position: relative;
+  overflow-wrap: normal;
+}
+.reader-rich :not(.katex-display) > .katex {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  scrollbar-width: none;
+}
+.reader-rich .math-error {
+  border-bottom: 2px dotted var(--danger);
+}
+.reader-rich figure {
+  margin: 1.2rem 0;
+}
+.reader-rich figcaption {
+  margin-top: 0.4rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.reader-option,
+.reader-option > label {
+  min-width: 0;
+}
+.reader-option {
+  border-radius: var(--radius-sm);
+}
+.reader-option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--sage-soft);
+}
+.matching-used {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.ordering-control li > div {
+  min-width: 0;
+}
+.text-response-short {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.text-response-short input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.reader-feedback[data-verdict] {
+  border-left: 4px solid var(--line);
+}
+.reader-feedback[data-verdict="right"] {
+  border-color: var(--sage);
+}
+.reader-feedback[data-verdict="partly"] {
+  border-color: #b58a2a;
+}
+.reader-feedback[data-verdict="wrong"] {
+  border-color: var(--danger);
+}
+.explanation-button {
+  margin-top: 0.8rem;
+}
+.reader-rubric ul {
+  padding-left: 1.1rem;
+}
+.reader-rubric ul[role="radiogroup"] {
+  padding: 0;
+  list-style: none;
+}
+.reader-rubric .text-response {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 1rem;
+  font-weight: 700;
+}
+.reader-unsaved {
+  position: sticky;
+  top: var(--app-header-height);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  border-bottom: 2px solid var(--danger);
+  padding: 0.75rem 1rem;
+  background: var(--danger-surface);
+}
+.reader-unsaved p {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+:root[data-study-mode] :is(.app-header, .app-sidebar, .site-footer) {
+  display: none;
+}
+:root[data-study-mode] .app-shell {
+  display: block;
+}
+:root[data-study-mode] .active-reader {
+  display: block;
+}
+:root[data-study-mode] .reader-course-nav {
+  display: none;
+}
+:root[data-study-mode] .reader-lesson {
+  width: min(100% - 2rem, 48rem);
+  padding-top: 1.5rem;
+}
+:root[data-study-mode] .lesson-tools {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding: 0.5rem 0;
+  background: var(--paper);
+}
+:root[data-study-mode] .reader-lesson > header {
+  display: contents;
+}
+
+.reader-question + .reader-rich,
+.reader-question + .button {
+  margin-top: 2rem;
+}
+
+@media (max-width: 900px) {
+  .activity-heading {
+    flex-direction: row;
+  }
+  .active-reader {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reader-course-nav {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .reader-outline-toggle {
+    display: flex;
+    margin-top: 0.85rem;
+  }
+  .reader-outline-nav {
+    display: none;
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+  .reader-outline-nav.open {
+    display: block;
+  }
+  .reader-lesson {
+    padding-top: 1.25rem;
+  }
+}
+
+@media print {
+  .app-header,
+  .app-sidebar,
+  .site-footer,
+  .reader-course-nav,
+  .reader-lesson-nav,
+  .lesson-tools button,
+  .bookmark-button,
+  .question-actions,
+  .runtime-notices {
+    display: none !important;
+  }
+  .app-shell,
+  .active-reader {
+    display: block;
+  }
+  .reader-lesson {
+    width: 100%;
+  }
+}
+
+.learning-backup {
+  margin: 2.5rem 0;
+  border-top: 1px solid var(--line);
+  padding-top: 1.5rem;
+}
+.learning-backup p {
+  max-width: 60ch;
+  color: var(--muted);
+}
+.learning-backup label.button {
+  position: relative;
+}
+.learning-backup input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.learning-backup label.button:focus-within {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.error-lines {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.library-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  align-items: end;
+  margin-bottom: 1.5rem;
+}
+.library-search .field {
+  flex: 1 1 16rem;
+  max-width: 28rem;
+}
+.library-search p {
+  margin: 0 0 0.6rem;
+  color: var(--muted);
+}
+.library-carry {
+  margin-top: 1rem;
+  border-radius: var(--radius-sm);
+  padding: 0.85rem;
+  background: var(--sage-soft);
+}
+.library-carry p {
+  margin: 0 0 0.6rem;
+}
+
+/* A file field is as wide as its button and "No file chosen", whatever the screen is. */
+input[type="file"] {
+  max-width: 100%;
+  min-width: 0;
+}
+.assignment-ui label {
+  grid-template-columns: minmax(0, 1fr);
+}
+.assignment-ui dd,
+.assignment-ui p {
+  overflow-wrap: anywhere;
+}
+.assignment-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* Calm pages: cards stand apart, activities are sections of one text and not boxes in it. */
+.library-grid {
+  gap: 1.25rem;
+  border: 0;
+  background: none;
+}
+.library-card {
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+.library-card-top {
+  margin-bottom: 0.9rem;
+}
+.library-actions > summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.library-actions > summary::before {
+  content: "▸";
+  width: 1.2em;
+}
+.library-actions[open] > summary::before {
+  content: "▾";
+}
+.reader-activity {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 1.75rem 0 0;
+}
+.reader-activity.complete {
+  border-top-color: var(--sage);
+}
+.reader-lesson > header {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.reader-lesson > header + .reader-activity {
+  margin-top: 1.5rem;
+}
+@media (min-width: 48.01rem) {
+  :root:not([data-study-mode]) .reader-lesson {
+    padding-inline: clamp(1rem, 3vw, 3rem);
+  }
+}
+@media (max-width: 48rem) {
+  .page-wrap {
+    width: min(100% - 2rem, 78rem);
+    margin-inline: auto;
+  }
+  .page-heading.split-heading {
+    gap: 1rem;
+  }
+  .reader-lesson {
+    width: auto;
+    margin-inline: 1rem;
+  }
+}
+:root[data-theme="dark"] .library-progress {
+  background: var(--line);
+}
+
+.draft-card-grid {
+  gap: 1.25rem;
+  border: 0;
+  background: none;
+}
+.draft-card {
+  border: 1px solid var(--line);
+}
+.draft-card summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.draft-card summary::before {
+  content: "▸";
+  width: 1.2em;
+}
+.draft-card details[open] > summary::before {
+  content: "▾";
+}
+.source-editor-panel > header {
+  flex-wrap: wrap;
+}
+.source-editor-panel > header > div {
+  min-width: 0;
+}
+.source-editor-panel h2 {
+  font: 600 1rem/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+.source-boundary h2 {
+  margin-bottom: 0.75rem;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+.source-boundary p {
+  max-width: 60ch;
+}
+.source-boundary .button {
+  margin-top: 1rem;
+}
+.creation-toolbar .button,
+.creation-toolbar .status {
+  white-space: nowrap;
+}
+.creation-toolbar nav,
+.creation-toolbar .actions {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+.studio-create h2 {
+  margin-bottom: 0.6rem;
+  line-height: 1.15;
+}
+
+/* Figures, worked examples and the question types of MCF 1.2. Their own look comes with the runtime
+   (mcf-npm/figures.css); here it gets this site's colours. The series keep the runtime's palette,
+   which was checked for contrast and for colour blindness. */
+:root {
+  --mcf-surface: var(--surface);
+  --mcf-panel: var(--surface-subtle);
+  --mcf-ink: var(--ink);
+  --mcf-ink-soft: var(--muted);
+  --mcf-rule: var(--line);
+  --mcf-accent: var(--sage);
+  --mcf-on-accent: var(--button-ink);
+  --mcf-fault: var(--danger);
+  --mcf-font-code: var(--mono);
+  --mcf-radius: var(--radius-md);
+}
+.reader-figure {
+  margin: 1.75rem 0;
+  scroll-margin-top: calc(var(--app-header-height, 0rem) + 1rem);
+}
+.reader-figure .mcf-ui.mcf-figure,
+.reader-figure .mcf-ui.mcf-steps {
+  margin: 0;
+}
+.reader-figure:focus {
+  outline: none;
+}
+.reader-figure:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 4px;
+  border-radius: var(--radius-md);
+}
+.reader-figure .mcf-panel {
+  top: calc(var(--app-header-height, 0rem) + 1rem) !important;
+}
+.mcf-ui .reader-rich > :first-child,
+.mcf-ui.reader-rich > :first-child {
+  margin-top: 0;
+}
+.mcf-ui .reader-rich > :last-child {
+  margin-bottom: 0;
+}
+.reader-own-input > .question-figure,
+.reader-question > .question-figure {
+  margin: 1rem 0;
+}
+.question-figure > summary {
+  padding: 0.6rem 0;
+  color: var(--sage);
+  font-weight: 600;
+  cursor: pointer;
+}
+.question-figure > summary p {
+  display: inline;
+}
+.question-figure > .reader-figure {
+  margin: 0.5rem 0 0;
+}
+.mcf-step-check .reader-question {
+  margin-top: 1rem;
+}
+.reader-solution {
+  overflow-x: auto;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--code-surface);
+  color: var(--code-ink);
+  font: 0.85rem/1.5 var(--mono);
+  tab-size: 4;
+}
+.question-verdict .reader-feedback + .reader-feedback {
+  margin-top: 0.5rem;
+}
+.static-figure {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.static-figure-title {
+  font-weight: 650;
+}
+.static-figure img {
+  max-width: 100%;
+  height: auto;
+}
+/* A question's own figure stands in the question's card already. */
+.question-figure .mcf-ui.mcf-figure {
+  padding: 0;
+  border: 0;
+}
+.question-figure + * .mcf-input-manipulative .mcf-button,
+.question-figure + .mcf-input-manipulative .mcf-button {
+  display: none;
+}
+@media print {
+  details.question-figure:not([open]) {
+    display: none;
+  }
+}
+
+/* Studio: figures, worked examples and the question types of MCF 1.2 */
+.creation-main {
+  container-type: inline-size;
+}
+.studio-figures-head {
+  margin-bottom: 0;
+}
+.studio-form :is(input, textarea, select) {
+  font-size: 0.95rem;
+  font-weight: 400;
+}
+.studio-form .field small {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+/* The problems of a figure stand in its form, so it gets the room of the list. */
+@media (min-width: 64rem) {
+  .creation-workspace:has(.studio-figure-editor) {
+    grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  }
+  .creation-workspace:has(.studio-figure-editor) .validation-rail {
+    position: static;
+    grid-column: 2;
+    height: auto;
+  }
+}
+.studio-figure-editor {
+  display: grid;
+  gap: 1rem;
+  width: min(100% - 2rem, 84rem);
+  margin: 1rem auto 4rem;
+}
+.studio-figure-editor > .studio-form {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.studio-tryout {
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.studio-figure-editor > .studio-tryout {
+  order: -1;
+}
+details.studio-tryout {
+  width: min(100% - 3rem, 62rem);
+  margin: -2.5rem auto 4rem;
+}
+.studio-tryout > summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.studio-tryout .reader-figure {
+  margin: 0.75rem 0;
+}
+@container (min-width: 43rem) {
+  .studio-figure-editor {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .studio-figure-editor > .studio-tryout {
+    position: sticky;
+    top: 7.5rem;
+    order: 0;
+    max-height: calc(100vh - 8.5rem);
+    overflow: auto;
+  }
+}
+.studio-form
+  :is(.studio-list, .studio-source, .studio-entry-body)
+  .form-columns,
+.studio-figure-editor .form-columns {
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 0 0.75rem;
+}
+.studio-figure-editor .field,
+.studio-list .field {
+  align-content: start;
+  margin-bottom: 0.9rem;
+}
+.studio-figure-editor :is(input, textarea, select),
+.studio-list :is(input, textarea, select) {
+  min-height: 2.5rem;
+  padding: 0.45rem 0.6rem;
+}
+.studio-form .check-field input {
+  width: 1.1rem;
+  min-height: 1.1rem;
+}
+.studio-form .check-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+}
+.studio-form .field-code {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.studio-source textarea {
+  overflow: auto;
+  white-space: pre;
+  tab-size: 2;
+}
+.studio-hint {
+  margin: 0.25rem 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.field small.field-problem,
+.field-problem {
+  color: var(--danger);
+}
+.studio-form [aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.studio-list {
+  min-width: 0;
+  margin: 1.25rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.studio-list > legend {
+  padding: 0 0.35rem;
+  font-weight: 700;
+}
+.studio-entry {
+  border-bottom: 1px solid var(--line);
+}
+.studio-entry > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.studio-entry > summary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio-entry > summary::before {
+  content: "›";
+  flex: none;
+  color: var(--muted);
+  transition: transform 120ms;
+}
+.studio-entry[open] > summary::before {
+  transform: rotate(90deg);
+}
+.studio-entry > summary > span {
+  flex: 1;
+}
+.studio-entry > summary > em {
+  flex: none;
+  font-size: 0.8rem;
+  font-style: normal;
+}
+.studio-entry-body {
+  padding: 0.5rem 0 0.5rem 0.75rem;
+}
+.studio-add {
+  display: block;
+  margin-top: 0.75rem;
+}
+.studio-form .studio-add select {
+  width: auto;
+  max-width: 100%;
+}
+.studio-list > .button {
+  margin-top: 0.75rem;
+}
+.studio-tabs {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+}
+.studio-tabs button,
+.studio-gallery button {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.8rem;
+  color: var(--ink);
+  background: var(--control);
+  text-align: left;
+  cursor: pointer;
+}
+.studio-tabs button {
+  flex: none;
+  max-width: 16rem;
+}
+.studio-tabs button[aria-current],
+.studio-gallery button:hover {
+  border-color: var(--sage);
+}
+.studio-tabs button[aria-current] {
+  background: var(--sage-soft);
+}
+.studio-tabs small {
+  display: block;
+  color: var(--muted);
+}
+.studio-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.studio-gallery button {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.studio-gallery span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.studio-switch {
+  display: flex;
+  margin-right: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.studio-switch button {
+  min-height: 2.5rem;
+  border: 0;
+  padding: 0 0.9rem;
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+}
+.studio-switch button[aria-pressed="true"] {
+  background: var(--sage-soft);
+  font-weight: 700;
+}
+.studio-problems {
+  margin: 0.5rem 0 1rem;
+  padding: 0.75rem 0.75rem 0.75rem 1.75rem;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.studio-problems button {
+  border: 0;
+  padding: 0;
+  color: var(--danger);
+  background: none;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.studio-older table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.studio-older :is(th, td) {
+  padding: 0.4rem 0.6rem 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
 }

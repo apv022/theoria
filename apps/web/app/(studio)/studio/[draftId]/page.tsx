@@ -1,5 +1,5 @@
-import { StudioDraftWorkspace } from "../../../../components/studio-draft-workspace";
-import { CreationToolNavigation } from "../../../../components/creation-tool-navigation";
+import { AddressedDraft } from "@/components/addressed";
+import { CreationToolNavigation } from "@/components/creation-tool-navigation";
 import type { Metadata } from "next";
 
 interface Props {
@@ -12,7 +12,7 @@ export default async function DraftPage({ params }: Props) {
   return (
     <div className="creation-studio-page">
       <CreationToolNavigation />
-      <StudioDraftWorkspace draftId={draftId} />
+      <AddressedDraft draftId={draftId} />
     </div>
   );
 }
